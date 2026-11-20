@@ -148,10 +148,10 @@ cd frame-24
 ### 2. Suba a infraestrutura com Docker
 
 ```bash
-docker compose up -d
+docker compose up -d --build
 ```
 
-Esse comando sobe PostgreSQL, Redis, RabbitMQ, MinIO e Mailpit. A API e os apps web rodam localmente com `pnpm dev`.
+Esse comando constrói a imagem local da API e sobe API, PostgreSQL, PgBouncer, Redis, RabbitMQ, MinIO e Mailpit. Os apps web rodam localmente com `pnpm dev`.
 
 Para conferir:
 
@@ -258,6 +258,7 @@ pnpm db:reset
 | Serviço             | URL                              | Credenciais               |
 | ------------------- | -------------------------------- | ------------------------- |
 | API (Swagger)       | <http://localhost:4000/api/docs> | -                         |
+| PgBouncer           | `localhost:6432`                 | `frame24` / `frame24pass` |
 | Web App             | <http://localhost:3000>          | -                         |
 | Admin App           | <http://localhost:3004>          | -                         |
 | Landing Page        | <http://localhost:3003>          | -                         |
@@ -377,7 +378,7 @@ pnpm build
 
 ### Arquivos de deploy
 
-- `dockerfile`: imagem de produção da API (`apps/api`) com build NestJS.
+- `apps/api/Dockerfile`: imagem de produção da API com build NestJS.
 - `scripts/docker/api-entrypoint.sh`: aplica `prisma migrate deploy` antes de iniciar a API.
 - `docker-compose.coolify.yml`: stack de produção com `api` + `postgres` + `minio`.
 - `.env.coolify.example`: template de variáveis para produção.
@@ -496,3 +497,5 @@ Projeto privado sob licença **UNLICENSED**.
 Desenvolvido para o projeto de Banco de Dados da UNEB Campus 2.
 
 </div>
+#   c n _ n  
+ 
