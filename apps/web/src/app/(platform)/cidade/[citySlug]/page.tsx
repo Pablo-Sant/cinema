@@ -1,3 +1,4 @@
+import { isAxiosError } from "axios";
 import { notFound } from "next/navigation";
 import { ComingSoonRail } from "@/components/cinema/coming-soon-rail";
 import { CinemaStrip } from "@/components/cinema/cinema-strip";
@@ -31,10 +32,22 @@ const addDaysToIso = (isoDate: string, days: number) => {
   return date.toISOString().slice(0, 10);
 };
 
+const getCityOrNull = async (citySlug: string, tenantSlug: string) => {
+  try {
+    return await getCityBySlug(citySlug, tenantSlug);
+  } catch (error) {
+    if (isAxiosError(error) && error.response?.status === 404) {
+      return null;
+    }
+
+    throw error;
+  }
+};
+
 export async function generateMetadata({ params }: { params: Promise<{ citySlug: string }> }) {
   const { citySlug } = await params;
   const tenantSlug = await resolvePublicTenantSlug();
-  const city = tenantSlug ? await getCityBySlug(citySlug, tenantSlug) : null;
+  const city = tenantSlug ? await getCityOrNull(citySlug, tenantSlug) : null;
 
   if (!city) {
     return {};
@@ -59,8 +72,13 @@ export default async function CityPage({
   if (!tenantSlug) {
     notFound();
   }
-  const [city, movies, comingSoon, sessions, featuredMovie, cinemas] = await Promise.all([
-    getCityBySlug(citySlug, tenantSlug),
+
+  const city = await getCityOrNull(citySlug, tenantSlug);
+  if (!city) {
+    notFound();
+  }
+
+  const [movies, comingSoon, sessions, featuredMovie, cinemas] = await Promise.all([
     getMoviesForCity(citySlug, "em-cartaz", tenantSlug),
     getMoviesForCity(citySlug, "em-breve", tenantSlug),
     getSessionsForCity(citySlug, undefined, tenantSlug),
@@ -68,7 +86,7 @@ export default async function CityPage({
     getCinemasForCity(citySlug, tenantSlug),
   ]);
 
-  if (!city || !featuredMovie) {
+  if (!featuredMovie) {
     notFound();
   }
 

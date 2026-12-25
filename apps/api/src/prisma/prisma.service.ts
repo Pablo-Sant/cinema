@@ -5,8 +5,9 @@ import {
   OnModuleDestroy,
   INestApplication,
 } from '@nestjs/common';
+import { performance } from 'node:perf_hooks';
 import { PrismaClient, getPrismaClientOptions } from '@repo/db';
-import { ClsService } from 'nestjs-cls';
+import { CLS_REQ, ClsService } from 'nestjs-cls';
 import { tenancyExtension } from './prisma-tenancy.extension';
 import { softDeleteExtension } from './prisma-soft-delete.extension';
 import { SnowflakeService } from 'src/common/services/snowflake.service';
@@ -60,9 +61,39 @@ export class PrismaService
 
   async onModuleInit(): Promise<void> {
     await this.$connect();
+    const cls = this.cls;
+    const logger = this.logger;
     this._extendedClient = this.$extends(tenancyExtension(this.cls))
       .$extends(softDeleteExtension())
-      .$extends(snowflakeIdExtension(this.snowflake)) as Record<
+      .$extends(snowflakeIdExtension(this.snowflake))
+      .$extends({
+        name: 'public-query-latency',
+        query: {
+          $allModels: {
+            async $allOperations({ model, operation, args, query }) {
+              const startedAt = performance.now();
+              try {
+                return await query(args);
+              } finally {
+                const request = cls.isActive()
+                  ? (cls.get(CLS_REQ) as
+                      | {
+                          path?: string;
+                          headers?: Record<string, string | string[] | undefined>;
+                        }
+                      | undefined)
+                  : undefined;
+                if (request?.path?.startsWith('/v1/public/')) {
+                  const requestId = request.headers?.['x-request-id'];
+                  logger.log(
+                    `Consulta ao Supabase request_id=${Array.isArray(requestId) ? requestId[0] : requestId ?? 'sem_id'} model=${model} operação=${operation} duracao_db_ms=${Math.round(performance.now() - startedAt)}`,
+                  );
+                }
+              }
+            },
+          },
+        },
+      }) as Record<
       PropertyKey,
       unknown
     >;

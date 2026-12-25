@@ -6,6 +6,7 @@
     "dev": "turbo run dev",
     "dev:api": "turbo run dev --filter=api",
     "dev:web": "turbo run dev --filter=web",
+    "dev:agent-web": "turbo run dev --filter=agent-web",
     "dev:admin": "turbo run dev --filter=admin",
     "lint": "turbo run lint",
     "lint:strict": "pnpm --filter web run lint:strict && pnpm --filter admin run lint:strict",
@@ -14,10 +15,10 @@
     "format": "prettier --write \"**/*.{ts,tsx,js,mjs,cjs,json,md,yml,yaml}\"",
     "format:check": "prettier --check \"**/*.{ts,tsx,js,mjs,cjs,json,md,yml,yaml}\"",
     "check-types": "turbo run check-types",
-    "docker:dev": "docker compose up -d",
+    "docker:dev": "docker compose up -d --build",
     "docker:down": "docker compose down",
     "docker:logs": "docker compose logs -f",
-    "docker:build:api": "docker build -f dockerfile -t frame24-api:local ."
+    "docker:build:api": "docker build -f apps/api/Dockerfile -t frame24-api:local ."
   },
   "devDependencies": {
     "@nestjs/cli": "^11.0.17",
@@ -46,5 +47,8 @@
   },
   "engines": {
     "node": ">=18"
+  },
+  "dependencies": {
+    "next": "^16.4.6"
   }
 }

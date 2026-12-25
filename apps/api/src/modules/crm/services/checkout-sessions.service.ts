@@ -12,6 +12,8 @@ import { PrismaService } from 'src/prisma/prisma.service';
 import { SalesService } from 'src/modules/sales/services/sales.service';
 import { TicketsService } from 'src/modules/sales/services/tickets.service';
 import { SnowflakeService } from 'src/common/services/snowflake.service';
+import { LoggerService } from 'src/common/services/logger.service';
+import { SeatReservationsService } from 'src/modules/sales/services/seat-reservations.service';
 import {
   CheckoutConcessionInput,
   CheckoutTicketInput,
@@ -45,6 +47,8 @@ export class CheckoutSessionsService {
     private readonly ticketsService: TicketsService,
     private readonly snowflake: SnowflakeService,
     private readonly cls: ClsService,
+    private readonly seatReservations: SeatReservationsService,
+    private readonly logger: LoggerService,
   ) {}
 
   private getContext(): CheckoutContext {
@@ -456,6 +460,7 @@ export class CheckoutSessionsService {
             : attempt.payment_data_json,
         },
       });
+      await this.clearReservationAfterSale(checkout);
       return { attempt: updatedAttempt, checkout };
     }
 
@@ -526,7 +531,31 @@ export class CheckoutSessionsService {
       include: this.checkoutInclude(),
     });
 
+    await this.clearReservationAfterSale(checkout);
+
     return { attempt: updatedAttempt, checkout };
+  }
+
+  private async clearReservationAfterSale(checkout: CheckoutWithRelations) {
+    try {
+      const customer = await this.prisma.customers.findUnique({
+        where: { id: checkout.customer_id },
+        select: { identity_id: true },
+      });
+      await this.seatReservations.clearAfterSale({
+        reservationUuid: checkout.reservation_uuid,
+        showtimeId: checkout.showtime_id,
+        seatIds: checkout.checkout_session_tickets.map(
+          (ticket) => ticket.seat_id,
+        ),
+        userId: customer?.identity_id ?? undefined,
+      });
+    } catch (error) {
+      this.logger.warn(
+        `A venda ${checkout.sale_id ?? checkout.id} foi concluída, mas a limpeza dos locks da reserva falhou: ${error instanceof Error ? error.message : String(error)}`,
+        CheckoutSessionsService.name,
+      );
+    }
   }
 
   private async assertTenant(context: CheckoutContext, tenantSlug: string) {
@@ -717,7 +746,10 @@ export class CheckoutSessionsService {
       complex_id: string;
     }>,
   ) {
-    const productQuantities = new Map<string, { quantity: number; complexId: string }>();
+    const productQuantities = new Map<
+      string,
+      { quantity: number; complexId: string }
+    >();
 
     for (const item of concessions) {
       if (item.item_type === 'PRODUCT') {
@@ -739,7 +771,9 @@ export class CheckoutSessionsService {
         },
       });
       if (!stock || (stock.current_quantity ?? 0) < demand.quantity) {
-        throw new ConflictException('Estoque insuficiente para um ou mais itens.');
+        throw new ConflictException(
+          'Estoque insuficiente para um ou mais itens.',
+        );
       }
     }
   }
@@ -790,7 +824,9 @@ export class CheckoutSessionsService {
       const currentQuantity = previousQuantity - item.quantity;
 
       if (currentQuantity < 0) {
-        throw new ConflictException('Estoque insuficiente para finalizar venda.');
+        throw new ConflictException(
+          'Estoque insuficiente para finalizar venda.',
+        );
       }
 
       const updated = await this.prisma.product_stock.updateMany({
@@ -895,7 +931,9 @@ export class CheckoutSessionsService {
       where: { company_id: companyId },
     });
     const normalized = this.normalize(method);
-    const found = all.find((item) => this.normalize(item.name).includes(normalized));
+    const found = all.find((item) =>
+      this.normalize(item.name).includes(normalized),
+    );
     if (!found) {
       throw new NotFoundException('Método de pagamento inválido.');
     }

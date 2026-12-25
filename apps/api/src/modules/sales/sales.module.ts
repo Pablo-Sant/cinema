@@ -19,6 +19,7 @@ import { SalesService } from './services/sales.service';
 import { TicketTypesService } from './services/ticket-types.service';
 import { TicketsService } from './services/tickets.service';
 import { SeatReservationStoreService } from './services/seat-reservation-store.service';
+import { SeatReservationsService } from './services/seat-reservations.service';
 import { SalesRepository } from './repositories/sales.repository';
 import { TicketTypesRepository } from './repositories/ticket-types.repository';
 import { TicketsRepository } from './repositories/tickets.repository';
@@ -52,6 +53,7 @@ import { AuthModule } from '../identity/auth/auth.module';
     SalesService,
     TicketTypesService,
     TicketsService,
+    SeatReservationsService,
     SalesRepository,
     TicketTypesRepository,
     TicketsRepository,
@@ -65,6 +67,8 @@ import { AuthModule } from '../identity/auth/auth.module';
     SalesService,
     TicketTypesService,
     TicketsService,
+    SeatReservationStoreService,
+    SeatReservationsService,
     SalesRepository,
     TicketTypesRepository,
     TicketsRepository,

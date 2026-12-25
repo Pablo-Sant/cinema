@@ -1,3 +1,4 @@
+import { applyDecorators } from '@nestjs/common';
 import { Throttle, SkipThrottle as NestSkipThrottle } from '@nestjs/throttler';
 
 export const AuthThrottle = () => Throttle({ auth: { ttl: 60000, limit: 10 } });
@@ -11,7 +12,12 @@ export const CustomerSignupThrottle = () =>
 export const ProvisioningThrottle = () =>
   Throttle({ provisioning: { ttl: 60000, limit: 15 } });
 export const PublicReadThrottle = () =>
-  Throttle({ public: { ttl: 60000, limit: 300 } });
+  applyDecorators(
+    // Public routes use the dedicated bucket, whose limit is higher than the
+    // global default. Counting both buckets made the effective limit 100/min.
+    NestSkipThrottle({ default: true }),
+    Throttle({ public: { ttl: 60000, limit: 300 } }),
+  );
 export const WriteThrottle = () =>
   Throttle({ write: { ttl: 60000, limit: 30 } });
 

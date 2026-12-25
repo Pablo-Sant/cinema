@@ -53,6 +53,45 @@ export class MovieRepository {
     });
   }
 
+  async searchPublicByTitle(
+    query: string,
+    companyIds: string[],
+    limit = 10,
+  ) {
+    return this.prisma.movies.findMany({
+      where: {
+        company_id: { in: companyIds },
+        active: true,
+        OR: [
+          { brazil_title: { contains: query, mode: 'insensitive' } },
+          { original_title: { contains: query, mode: 'insensitive' } },
+          { slug: { contains: query, mode: 'insensitive' } },
+        ],
+      },
+      include: {
+        age_rating: true,
+        category_links: { include: { category: true } },
+        movie_media: {
+          where: { active: true },
+          include: { media_types: true },
+          orderBy: { created_at: 'desc' },
+          take: 4,
+        },
+        movie_cast: {
+          where: { active: true },
+          orderBy: [{ credit_order: 'asc' }, { artist_name: 'asc' }],
+          take: 8,
+        },
+      },
+      orderBy: [
+        { popularity: 'desc' },
+        { brazil_title: 'asc' },
+        { original_title: 'asc' },
+      ],
+      take: limit,
+    });
+  }
+
   async findByCompany(company_id: string): Promise<movies[]> {
     return this.prisma.movies.findMany({
       where: { company_id, active: true },
@@ -72,6 +111,98 @@ export class MovieRepository {
       },
       orderBy: { created_at: 'desc' },
     });
+  }
+
+  async findInTheatersByCompany(companyId: string, citySlug?: string) {
+    const complexes = await this.prisma.cinema_complexes.findMany({
+      where: { company_id: companyId, active: true },
+      select: {
+        id: true,
+        city: true,
+        city_slug: true,
+      },
+    });
+    const normalizedCitySlug = citySlug?.trim().toLowerCase();
+    const selectedComplexes = normalizedCitySlug
+      ? complexes.filter(
+          (complex) =>
+            this.slugifyCity(complex.city_slug || complex.city || '') ===
+            normalizedCitySlug,
+        )
+      : complexes;
+    const complexIds = selectedComplexes.map((complex) => complex.id);
+
+    if (complexIds.length === 0) return [];
+
+    const showtimes = await this.prisma.showtime_schedule.findMany({
+      where: {
+        cinema_complex_id: { in: complexIds },
+        start_time: { gte: new Date() },
+        available_seats: { gt: 0 },
+        session_status: { name: 'Aberta para Vendas' },
+      },
+      orderBy: { start_time: 'asc' },
+      select: {
+        id: true,
+        movie_id: true,
+        cinema_complex_id: true,
+        start_time: true,
+        end_time: true,
+        base_ticket_price: true,
+        available_seats: true,
+        sold_seats: true,
+        blocked_seats: true,
+        cinema_complexes: {
+          select: {
+            id: true,
+            name: true,
+            slug: true,
+            city: true,
+            city_slug: true,
+            state: true,
+            timezone: true,
+          },
+        },
+        rooms: {
+          select: { id: true, name: true, room_number: true },
+        },
+        projection_types: { select: { id: true, name: true } },
+        audio_types: { select: { id: true, name: true } },
+        session_languages: { select: { id: true, name: true } },
+        session_status: { select: { id: true, name: true } },
+      },
+    });
+
+    const movieIds = [...new Set(showtimes.map((showtime) => showtime.movie_id))];
+    if (movieIds.length === 0) return [];
+
+    const moviesInTheaters = await this.prisma.movies.findMany({
+      where: {
+        company_id: companyId,
+        active: true,
+        id: { in: movieIds },
+      },
+      include: {
+        age_rating: true,
+        category_links: { include: { category: true } },
+        movie_media: {
+          where: { active: true },
+          include: { media_types: true },
+          orderBy: { created_at: 'desc' },
+        },
+        movie_cast: {
+          where: { active: true },
+          include: { cast_types: true },
+          orderBy: [{ credit_order: 'asc' }, { artist_name: 'asc' }],
+        },
+      },
+      orderBy: [{ brazil_title: 'asc' }, { original_title: 'asc' }],
+    });
+
+    return moviesInTheaters.map((movie) => ({
+      movie,
+      showtimes: showtimes.filter((showtime) => showtime.movie_id === movie.id),
+    }));
   }
 
   async create(data: Prisma.moviesCreateInput): Promise<movies> {
@@ -295,6 +426,15 @@ export class MovieRepository {
       'slug',
       { company_id: companyId },
     );
+  }
+
+  private slugifyCity(value: string) {
+    return value
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '');
   }
 
   async findCastTypes(company_id: string) {

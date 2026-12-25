@@ -1,24 +1,24 @@
-"use client";
+'use client';
 
-import Image from "next/image";
-import { useEffect, useMemo, useRef, useState } from "react";
-import { usePathname, useRouter } from "next/navigation";
-import { customerApi } from "@/lib/api-client";
+import Image from 'next/image';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { usePathname, useRouter } from 'next/navigation';
+import { customerApi } from '@/lib/api-client';
 import {
   getTenantPaymentMethods,
   getTenantProducts,
   getTenantTicketTypes,
-} from "@/lib/storefront/api";
-import { useAuth } from "@/contexts/auth-context";
-import { useCompany } from "@/hooks/use-company";
-import { useSeatReservation } from "@/hooks/use-seat-reservation";
-import { withTenantPath } from "@/lib/tenant-routing";
-import { useShowtimeDetails } from "@/hooks/use-showtime-details";
-import { useBookingStore } from "@/stores/use-booking-store";
-import { formatCurrency, formatDateTimeInTimeZone } from "@/lib/utils";
-import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
-import { Icon } from "@/components/ui/icon";
+} from '@/lib/storefront/api';
+import { useAuth } from '@/contexts/auth-context';
+import { useCompany } from '@/hooks/use-company';
+import { useSeatReservation } from '@/hooks/use-seat-reservation';
+import { withTenantPath } from '@/lib/tenant-routing';
+import { useShowtimeDetails } from '@/hooks/use-showtime-details';
+import { useBookingStore } from '@/stores/use-booking-store';
+import { formatCurrency, formatDateTimeInTimeZone } from '@/lib/utils';
+import { Button } from '@/components/ui/button';
+import { Card } from '@/components/ui/card';
+import { Icon } from '@/components/ui/icon';
 
 type TicketTypeOption = {
   id?: string;
@@ -76,26 +76,26 @@ export const PlatformCheckoutExperience = ({
   const { user, isAuthenticated, hasSession, isLoading: authLoading } = useAuth();
   const { data: companyData } = useCompany(tenantSlug);
   const company = companyData as CompanySummary | undefined;
-  const { data: showtime } = useShowtimeDetails(showtimeId);
-  const showtimeData = showtime as ShowtimeSummary | undefined;
   const {
-    selectedSessionId,
-    selectedSeatIds,
-    ticketQuantities,
-    productQuantities,
-    clearBooking,
-  } = useBookingStore();
+    data: showtime,
+    isLoading: showtimeLoading,
+    isError: showtimeError,
+  } = useShowtimeDetails(showtimeId);
+  const showtimeData = showtime as ShowtimeSummary | undefined;
+  const { selectedSessionId, selectedSeatIds, ticketQuantities, productQuantities, clearBooking } =
+    useBookingStore();
   const [ticketTypes, setTicketTypes] = useState<TicketTypeOption[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
   const [paymentMethods, setPaymentMethods] = useState<PaymentMethod[]>([]);
   const [selectedPaymentMethod, setSelectedPaymentMethod] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [processing, setProcessing] = useState(false);
+  const [checkoutError, setCheckoutError] = useState('');
   const attemptedReservationRef = useRef(false);
 
   const { connected, reservation, reserveSeats } = useSeatReservation({
     showtimeId,
-    companyId: company?.id || "",
+    companyId: company?.id || '',
     tenantSlug,
     user: user || null,
   });
@@ -106,9 +106,11 @@ export const PlatformCheckoutExperience = ({
     }
 
     if (!isAuthenticated) {
-      const returnUrl = encodeURIComponent(`/compra/${showtimeId}`);
+      const returnUrl = encodeURIComponent(withTenantPath(pathname, `/compra/${showtimeId}`));
       if (hasSession) {
-        router.replace(withTenantPath(pathname, `/auth/register?intent=activate&returnUrl=${returnUrl}`));
+        router.replace(
+          withTenantPath(pathname, `/auth/register?intent=activate&returnUrl=${returnUrl}`),
+        );
       } else {
         router.replace(withTenantPath(pathname, `/auth/login?returnUrl=${returnUrl}`));
       }
@@ -117,9 +119,9 @@ export const PlatformCheckoutExperience = ({
 
   useEffect(() => {
     if (!selectedSeatIds.length || (selectedSessionId && selectedSessionId !== showtimeId)) {
-      router.replace(`/cidade`);
+      router.replace(withTenantPath(pathname, '/'));
     }
-  }, [router, selectedSeatIds.length, selectedSessionId, showtimeId]);
+  }, [pathname, router, selectedSeatIds.length, selectedSessionId, showtimeId]);
 
   useEffect(() => {
     let cancelled = false;
@@ -145,6 +147,12 @@ export const PlatformCheckoutExperience = ({
         setProducts(concessions as Product[]);
         setPaymentMethods(methods as PaymentMethod[]);
         setSelectedPaymentMethod((methods[0] as PaymentMethod | undefined)?.id ?? null);
+      } catch {
+        if (!cancelled) {
+          setCheckoutError(
+            'Não foi possível carregar as opções de compra. Tente novamente em instantes.',
+          );
+        }
       } finally {
         if (!cancelled) {
           setLoading(false);
@@ -187,7 +195,9 @@ export const PlatformCheckoutExperience = ({
   const seatAssignments = useMemo(() => {
     const orderedTypes = Object.entries(ticketQuantities).flatMap(([code, quantity]) => {
       const ticketType = ticketTypes.find((item) => item.code === code);
-      return ticketType?.id ? Array.from({ length: quantity ?? 0 }, () => ticketType.id as string) : [];
+      return ticketType?.id
+        ? Array.from({ length: quantity ?? 0 }, () => ticketType.id as string)
+        : [];
     });
 
     return reservation.reservedSeatIds.map((seatId, index) => ({
@@ -228,11 +238,12 @@ export const PlatformCheckoutExperience = ({
     }
 
     if (seatAssignments.some((item) => !item.ticket_type)) {
-      alert("Os tipos de ingresso não batem com os assentos selecionados.");
+      setCheckoutError('Confira a quantidade de ingressos para os assentos selecionados.');
       return;
     }
 
     setProcessing(true);
+    setCheckoutError('');
     try {
       const checkoutResponse = await customerApi.customerCheckoutCreateV1(tenantSlug, {
         tenant_slug: tenantSlug,
@@ -242,7 +253,7 @@ export const PlatformCheckoutExperience = ({
         concession_items: Object.entries(productQuantities)
           .filter(([, quantity]) => quantity > 0)
           .map(([item_id, quantity]) => ({
-            item_type: "PRODUCT",
+            item_type: 'PRODUCT',
             item_id,
             quantity,
           })),
@@ -250,7 +261,7 @@ export const PlatformCheckoutExperience = ({
 
       const checkoutId = (checkoutResponse.data as { id?: string } | undefined)?.id;
       if (!checkoutId) {
-        throw new Error("Checkout não retornou id.");
+        throw new Error('Checkout não retornou id.');
       }
 
       const paymentResponse = await customerApi.customerCheckoutCreatePaymentAttemptV1(
@@ -258,28 +269,49 @@ export const PlatformCheckoutExperience = ({
         checkoutId,
         {
           method: selectedPaymentMethod,
-          provider: "internal",
+          provider: 'internal',
         },
         `${reservation.reservationUuid}-${selectedPaymentMethod}`,
       );
 
       const payment = paymentResponse.data as unknown as PaymentAttemptResponse;
-      if (payment.status === "paid") {
+      if (payment.status === 'paid') {
         clearBooking();
-        router.push(`/pedido/${payment.public_reference || payment.sale_id}`);
+        router.push(
+          withTenantPath(pathname, `/pedido/${payment.public_reference || payment.sale_id}`),
+        );
         return;
       }
 
-      router.push(`/pagamento/${checkoutId}`);
+      router.push(withTenantPath(pathname, `/pagamento/${checkoutId}`));
     } catch (error) {
-      const message = error instanceof Error ? error.message : "Erro ao finalizar a compra.";
-      alert(message);
+      const message = error instanceof Error ? error.message : 'Erro ao finalizar a compra.';
+      setCheckoutError(message);
     } finally {
       setProcessing(false);
     }
   };
 
-  if (authLoading || loading || !showtimeData) {
+  if (showtimeError || (!showtimeLoading && !showtimeData)) {
+    return (
+      <main className="page-shell py-10">
+        <Card className="mx-auto max-w-2xl space-y-4 p-6 text-center sm:p-9">
+          <Icon name="error" size="lg" className="mx-auto text-danger" />
+          <h1 className="font-display text-2xl font-semibold text-foreground">
+            Não foi possível abrir esta sessão
+          </h1>
+          <p className="text-sm leading-6 text-foreground-muted">
+            Volte à programação e escolha outro horário disponível.
+          </p>
+          <Button className="mx-auto" onClick={() => router.back()} variant="secondary">
+            Voltar à programação
+          </Button>
+        </Card>
+      </main>
+    );
+  }
+
+  if (authLoading || loading || showtimeLoading || !showtimeData) {
     return (
       <main className="page-shell py-10">
         <Card className="flex min-h-[18rem] items-center justify-center">
@@ -290,22 +322,45 @@ export const PlatformCheckoutExperience = ({
   }
 
   return (
-    <main className="page-shell grid gap-6 py-8 lg:grid-cols-[minmax(0,1fr)_24rem]">
+    <main className="page-shell grid max-w-7xl gap-5 py-6 sm:py-9 lg:grid-cols-[minmax(0,1fr)_24rem]">
+      <nav aria-label="Etapas da compra" className="grid grid-cols-3 gap-2 lg:col-span-2">
+        {[
+          ['1', 'Sessão'],
+          ['2', 'Assentos'],
+          ['3', 'Pagamento'],
+        ].map(([number, label], index) => (
+          <div
+            key={number}
+            className={`flex items-center gap-2 rounded-[var(--radius-md)] border px-3 py-3 text-xs font-semibold sm:px-4 sm:text-sm ${index === 2 ? 'border-accent-red-500/40 bg-accent-red-500/10 text-foreground' : 'border-border bg-surface text-foreground-muted'}`}
+          >
+            <span
+              className={`inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs ${index === 2 ? 'bg-accent-red-500 text-white' : 'bg-background-strong text-foreground-muted'}`}
+            >
+              {number}
+            </span>
+            {label}
+          </div>
+        ))}
+      </nav>
       <section className="space-y-5">
-        <Card className="space-y-4">
+        <Card className="space-y-4 sm:p-6">
           <div className="flex items-start gap-4">
             {showtimeData.movie?.poster_url ? (
               <Image
                 src={showtimeData.movie.poster_url}
-                alt={showtimeData.movie.title || "Poster"}
+                alt={showtimeData.movie.title || 'Poster'}
                 width={96}
                 height={144}
                 className="h-36 w-24 rounded-[var(--radius-sm)] object-cover"
               />
             ) : null}
             <div className="space-y-2">
-              <p className="text-xs uppercase tracking-[0.2em] text-accent-red-300">Checkout</p>
-              <h1 className="font-display text-4xl">{showtimeData.movie?.title}</h1>
+              <p className="text-xs font-semibold uppercase tracking-[0.18em] text-accent-red-300">
+                Sua sessão
+              </p>
+              <h1 className="font-display text-3xl font-semibold leading-tight sm:text-4xl">
+                {showtimeData.movie?.title}
+              </h1>
               <p className="text-sm text-foreground-muted">
                 {showtimeData.cinema?.name} • Sala {showtimeData.room?.name}
               </p>
@@ -315,32 +370,58 @@ export const PlatformCheckoutExperience = ({
                       showtimeData.start_time,
                       showtimeData.cinema?.timezone || undefined,
                     )
-                  : ""}
+                  : ''}
               </p>
             </div>
           </div>
         </Card>
 
         <Card className="space-y-3">
-          <h2 className="text-xl font-semibold">Pagamento</h2>
-          <div className="grid gap-3 sm:grid-cols-3">
-            {paymentMethods.map((method) => (
-              <Button
-                key={method.id || method.name}
-                type="button"
-                variant={selectedPaymentMethod === method.id ? "primary" : "secondary"}
-                onClick={() => setSelectedPaymentMethod(method.id ?? null)}
-              >
-                {method.name}
-              </Button>
-            ))}
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-[0.16em] text-accent-red-300">
+              Etapa 3
+            </p>
+            <h2 className="mt-1 text-xl font-semibold">Como deseja pagar?</h2>
           </div>
+          {paymentMethods.length ? (
+            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+              {paymentMethods.map((method) => (
+                <Button
+                  key={method.id || method.name}
+                  className="min-h-12 justify-start"
+                  type="button"
+                  variant={selectedPaymentMethod === method.id ? 'primary' : 'secondary'}
+                  onClick={() => setSelectedPaymentMethod(method.id ?? null)}
+                >
+                  {method.name}
+                </Button>
+              ))}
+            </div>
+          ) : (
+            <p
+              role="status"
+              className="rounded-[var(--radius-md)] border border-warning/30 bg-warning/10 p-3 text-sm text-foreground-muted"
+            >
+              Nenhuma forma de pagamento está disponível agora. Tente novamente em instantes.
+            </p>
+          )}
           {reservation.error ? (
-            <p className="text-sm text-danger">{reservation.error}</p>
+            <p
+              role="alert"
+              className="rounded-[var(--radius-md)] border border-danger/30 bg-danger/10 p-3 text-sm text-danger"
+            >
+              {reservation.error}
+            </p>
           ) : null}
           {!reservation.reservationUuid ? (
-            <p className="text-sm text-foreground-muted">Reservando assentos no backend...</p>
-          ) : null}
+            <p className="text-sm text-foreground-muted" role="status">
+              Confirmando a reserva dos seus assentos…
+            </p>
+          ) : (
+            <p className="text-sm text-success" role="status">
+              Seus assentos estão reservados para esta compra.
+            </p>
+          )}
         </Card>
       </section>
 
@@ -361,18 +442,35 @@ export const PlatformCheckoutExperience = ({
             </div>
           </div>
           <p className="text-sm text-foreground-muted">
-            Ingressos: {Object.values(ticketQuantities).reduce((sum, quantity) => sum + (quantity ?? 0), 0)}
+            Ingressos:{' '}
+            {Object.values(ticketQuantities).reduce((sum, quantity) => sum + (quantity ?? 0), 0)}
           </p>
-          <p className="text-lg font-semibold">{formatCurrency(total)}</p>
+          <div className="flex items-center justify-between border-t border-border pt-4">
+            <p className="text-sm text-foreground-muted">Total</p>
+            <p className="text-2xl font-semibold text-foreground">{formatCurrency(total)}</p>
+          </div>
+          {checkoutError ? (
+            <p
+              role="alert"
+              className="rounded-[var(--radius-md)] border border-danger/30 bg-danger/10 p-3 text-sm text-danger"
+            >
+              {checkoutError}
+            </p>
+          ) : null}
           <Button
             className="w-full"
-            disabled={processing || !reservation.reservationUuid || !selectedPaymentMethod}
+            disabled={
+              processing ||
+              !reservation.reservationUuid ||
+              !selectedPaymentMethod ||
+              !paymentMethods.length
+            }
             onClick={handleCheckout}
             size="lg"
             type="button"
           >
             <Icon name="ticket" size="sm" />
-            {processing ? "Processando..." : "Pagar agora"}
+            {processing ? 'Processando...' : 'Pagar agora'}
           </Button>
         </Card>
       </aside>

@@ -1,4 +1,4 @@
-@import "tailwindcss";
+@import 'tailwindcss';
 
 :root {
   color-scheme: dark;
@@ -30,6 +30,8 @@
   --danger: #ba3b32;
   --shadow-soft: 0 14px 40px rgba(15, 15, 15, 0.08);
   --shadow-strong: 0 18px 48px rgba(15, 15, 15, 0.14);
+  --font-inter: Inter, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --font-inter-tight: 'Inter Tight', Inter, 'Segoe UI', Roboto, Arial, sans-serif;
   --ease-standard: cubic-bezier(0.2, 0, 0, 1);
   --ease-decelerate: cubic-bezier(0, 0, 0, 1);
   --ease-emphasized: cubic-bezier(0.2, 0, 0, 1.2);

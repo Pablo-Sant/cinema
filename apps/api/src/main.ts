@@ -5,6 +5,7 @@ import { ZodValidationPipe } from 'nestjs-zod';
 import { apiReference } from '@scalar/nestjs-api-reference';
 import { Request, Response } from 'express';
 import { randomUUID } from 'crypto';
+import { performance } from 'node:perf_hooks';
 import helmet from 'helmet';
 import compression from 'compression';
 import express from 'express';
@@ -146,6 +147,7 @@ async function bootstrap() {
 
   // Garante um request id único por requisição e propaga no response header.
   app.use((req: Request, res: Response, next: () => void) => {
+    const startedAt = performance.now();
     const incomingRequestId =
       req.headers['x-request-id']?.toString() ??
       req.headers['x-correlation-id']?.toString();
@@ -158,6 +160,13 @@ async function bootstrap() {
     req.headers['x-request-id'] = requestId;
     res.locals.requestId = requestId;
     res.setHeader('x-request-id', requestId);
+    res.once('finish', () => {
+      if (req.path.startsWith('/v1/public/')) {
+        logger.log(
+          `API pública concluída request_id=${requestId} método=${req.method} rota=${req.path} status=${res.statusCode} duracao_api_ms=${Math.round(performance.now() - startedAt)}`,
+        );
+      }
+    });
     next();
   });
 
@@ -165,12 +174,14 @@ async function bootstrap() {
   app.use(compression());
 
   // Security: HTTP headers protection
-  // CSP desabilitado apenas em dev para Swagger/Scalar funcionar
+  // Scalar needs relaxed CSP in development and when docs are explicitly enabled.
   const isDev = process.env.NODE_ENV !== 'production';
+  const swaggerEnabled =
+    isDev || process.env.ENABLE_API_DOCS?.trim().toLowerCase() === 'true';
   app.use(
     helmet({
-      contentSecurityPolicy: isDev ? false : undefined,
-      crossOriginEmbedderPolicy: isDev ? false : undefined,
+      contentSecurityPolicy: swaggerEnabled ? false : undefined,
+      crossOriginEmbedderPolicy: swaggerEnabled ? false : undefined,
     }),
   );
 
@@ -231,7 +242,7 @@ async function bootstrap() {
     type: VersioningType.URI,
   });
 
-  if (isDev) {
+  if (swaggerEnabled) {
     const configBuilder = new DocumentBuilder()
       .setTitle('Frame24 API')
       .setDescription(
@@ -354,14 +365,16 @@ async function bootstrap() {
       }),
     );
   } else {
-    logger.log('OpenAPI / Scalar desativados (NODE_ENV=production).');
+    logger.log(
+      'OpenAPI / Scalar desativados (defina ENABLE_API_DOCS=true para habilitar).',
+    );
   }
 
   const port = process.env.PORT || 4000;
   await app.listen(port);
 
   logger.log('Frame24 API iniciada com sucesso!');
-  if (isDev) {
+  if (swaggerEnabled) {
     logger.log(`Documentação Empresa:  http://localhost:${port}/api/docs`);
     logger.log(
       `Documentação Empresa:  http://localhost:${port}/api/docs/company`,

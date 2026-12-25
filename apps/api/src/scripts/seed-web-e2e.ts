@@ -111,6 +111,53 @@ const ids = {
   showcaseMovieHungerGames: '67676767-6767-4676-8676-676767676761',
   showcaseMovieHungerGamesPoster: '67676767-6767-4676-8676-676767676762',
   showcaseMovieHungerGamesBackdrop: '67676767-6767-4676-8676-676767676763',
+  showcaseMovieOppenheimer: '71717171-7171-4717-8717-717171717171',
+  showcaseMovieOppenheimerPoster: '71717171-7171-4717-8717-717171717172',
+  showcaseMovieOppenheimerBackdrop: '71717171-7171-4717-8717-717171717173',
+  showcaseMovieBarbie: '72727272-7272-4727-8727-727272727271',
+  showcaseMovieBarbiePoster: '72727272-7272-4727-8727-727272727272',
+  showcaseMovieBarbieBackdrop: '72727272-7272-4727-8727-727272727273',
+  showcaseMovieKungFuPanda: '73737373-7373-4737-8737-737373737371',
+  showcaseMovieKungFuPandaPoster: '73737373-7373-4737-8737-737373737372',
+  showcaseMovieKungFuPandaBackdrop: '73737373-7373-4737-8737-737373737373',
+  agentComplexAlagoinhas: 'a1000000-0000-4000-8000-000000000001',
+  agentComplexCamacari: 'a1000000-0000-4000-8000-000000000002',
+  agentComplexVitoria: 'a1000000-0000-4000-8000-000000000003',
+  agentComplexSalvadorSecond: 'a1000000-0000-4000-8000-000000000004',
+  agentComplexFeiraSecond: 'a1000000-0000-4000-8000-000000000005',
+  agentComplexAlagoinhasSecond: 'a1000000-0000-4000-8000-000000000006',
+  agentComplexCamacariSecond: 'a1000000-0000-4000-8000-000000000007',
+  agentComplexVitoriaSecond: 'a1000000-0000-4000-8000-000000000008',
+  agentRoomAlagoinhas: 'a2000000-0000-4000-8000-000000000001',
+  agentRoomCamacari: 'a2000000-0000-4000-8000-000000000002',
+  agentRoomVitoria: 'a2000000-0000-4000-8000-000000000003',
+  agentRoomSalvadorSecond: 'a2000000-0000-4000-8000-000000000004',
+  agentRoomFeiraSecond: 'a2000000-0000-4000-8000-000000000005',
+  agentRoomAlagoinhasSecond: 'a2000000-0000-4000-8000-000000000006',
+  agentRoomCamacariSecond: 'a2000000-0000-4000-8000-000000000007',
+  agentRoomVitoriaSecond: 'a2000000-0000-4000-8000-000000000008',
+  agentShowtimeAlagoinhasDune: 'a4000000-0000-4000-8000-000000000001',
+  agentShowtimeAlagoinhasOppenheimer: 'a4000000-0000-4000-8000-000000000002',
+  agentShowtimeAlagoinhasBarbie: 'a4000000-0000-4000-8000-000000000003',
+  agentShowtimeAlagoinhasKungFu: 'a4000000-0000-4000-8000-000000000004',
+  agentShowtimeCamacariBarbie: 'a4000000-0000-4000-8000-000000000005',
+  agentShowtimeCamacariOppenheimer: 'a4000000-0000-4000-8000-000000000006',
+  agentShowtimeCamacariBatman: 'a4000000-0000-4000-8000-000000000007',
+  agentShowtimeCamacariKungFu: 'a4000000-0000-4000-8000-000000000008',
+  agentShowtimeVitoriaDune: 'a4000000-0000-4000-8000-000000000009',
+  agentShowtimeVitoriaOppenheimer: 'a4000000-0000-4000-8000-000000000010',
+  agentShowtimeVitoriaInsideOut: 'a4000000-0000-4000-8000-000000000011',
+  agentShowtimeVitoriaBarbie: 'a4000000-0000-4000-8000-000000000012',
+  agentShowtimeSalvadorSecondDune: 'a4000000-0000-4000-8000-000000000013',
+  agentShowtimeSalvadorSecondBarbie: 'a4000000-0000-4000-8000-000000000014',
+  agentShowtimeFeiraSecondWakanda: 'a4000000-0000-4000-8000-000000000015',
+  agentShowtimeFeiraSecondOppenheimer: 'a4000000-0000-4000-8000-000000000016',
+  agentShowtimeAlagoinhasSecondBatman: 'a4000000-0000-4000-8000-000000000017',
+  agentShowtimeAlagoinhasSecondDune: 'a4000000-0000-4000-8000-000000000018',
+  agentShowtimeCamacariSecondDune: 'a4000000-0000-4000-8000-000000000019',
+  agentShowtimeCamacariSecondInsideOut: 'a4000000-0000-4000-8000-000000000020',
+  agentShowtimeVitoriaSecondKungFu: 'a4000000-0000-4000-8000-000000000021',
+  agentShowtimeVitoriaSecondBatman: 'a4000000-0000-4000-8000-000000000022',
   showcaseShowtimeSalvadorDune: '68686868-6868-4686-8686-686868686861',
   showcaseShowtimeSalvadorSpiderMan: '68686868-6868-4686-8686-686868686862',
   showcaseShowtimeSalvadorBatman: '68686868-6868-4686-8686-686868686863',
@@ -130,7 +177,7 @@ const FIXTURE = {
   secondCitySlug: 'feira-de-santana',
   movieSlug: 'aventuras-no-atlantico',
   customerEmail: 'cliente.e2e@frame24.local',
-  customerPassword: requireEnv('E2E_CUSTOMER_PASSWORD'),
+  customerPassword: process.env.E2E_CUSTOMER_PASSWORD ?? '',
   customerName: 'Cliente E2E Frame24',
   customerCpf: '12345678901',
   customerPhone: '71999990000',
@@ -335,6 +382,81 @@ const SHOWCASE_MOVIES: ShowcaseMovieSeed[] = [
       'https://image.tmdb.org/t/p/original/8GnWDLn2AhnmkQ7hlQ9NJUYobSS.jpg',
     originalLanguage: 'en',
     worldwideReleaseDate: '2023-11-15T00:00:00.000Z',
+  },
+  {
+    id: ids.showcaseMovieOppenheimer,
+    posterId: ids.showcaseMovieOppenheimerPoster,
+    backdropId: ids.showcaseMovieOppenheimerBackdrop,
+    slug: 'oppenheimer',
+    tmdbId: '872585',
+    originalTitle: 'Oppenheimer',
+    brazilTitle: 'Oppenheimer',
+    distributorName: 'Universal Pictures',
+    distributorCnpj: '00000000001500',
+    durationMinutes: 181,
+    productionYear: 2023,
+    ratingCode: '16',
+    synopsis:
+      'A trajetória de J. Robert Oppenheimer durante o desenvolvimento da bomba atômica e as consequências pessoais e políticas do Projeto Manhattan.',
+    shortSynopsis:
+      'O físico lidera o Projeto Manhattan e enfrenta as consequências de sua criação.',
+    genres: ['Drama', 'Historia'],
+    posterUrl:
+      'https://image.tmdb.org/t/p/w500/ptpr0kGAckfQkJeJIt8st5dglvd.jpg',
+    backdropUrl:
+      'https://image.tmdb.org/t/p/original/fm6KqXpk3M2HVveHwCrBSSBaO0V.jpg',
+    originalLanguage: 'en',
+    worldwideReleaseDate: '2023-07-19T00:00:00.000Z',
+  },
+  {
+    id: ids.showcaseMovieBarbie,
+    posterId: ids.showcaseMovieBarbiePoster,
+    backdropId: ids.showcaseMovieBarbieBackdrop,
+    slug: 'barbie',
+    tmdbId: '346698',
+    originalTitle: 'Barbie',
+    brazilTitle: 'Barbie',
+    distributorName: 'Warner Bros. Pictures',
+    distributorCnpj: '00000000001000',
+    durationMinutes: 114,
+    productionYear: 2023,
+    ratingCode: '12',
+    synopsis:
+      'Depois de deixar a Barbielândia, Barbie e Ken descobrem o mundo real e precisam lidar com mudanças que transformam a vida dos dois.',
+    shortSynopsis:
+      'Barbie e Ken exploram o mundo real fora da Barbielândia.',
+    genres: ['Comedia', 'Aventura', 'Fantasia'],
+    posterUrl:
+      'https://image.tmdb.org/t/p/w500/iuFNMS8U5cb6xfzi51Dbkovj7vM.jpg',
+    backdropUrl:
+      'https://image.tmdb.org/t/p/w500/iuFNMS8U5cb6xfzi51Dbkovj7vM.jpg',
+    originalLanguage: 'en',
+    worldwideReleaseDate: '2023-07-19T00:00:00.000Z',
+  },
+  {
+    id: ids.showcaseMovieKungFuPanda,
+    posterId: ids.showcaseMovieKungFuPandaPoster,
+    backdropId: ids.showcaseMovieKungFuPandaBackdrop,
+    slug: 'kung-fu-panda-4',
+    tmdbId: '1011985',
+    originalTitle: 'Kung Fu Panda 4',
+    brazilTitle: 'Kung Fu Panda 4',
+    distributorName: 'Universal Pictures',
+    distributorCnpj: '00000000001500',
+    durationMinutes: 94,
+    productionYear: 2024,
+    ratingCode: 'L',
+    synopsis:
+      'Po é escolhido para se tornar o Líder Espiritual do Vale da Paz e precisa encontrar um novo Dragão Guerreiro enquanto enfrenta uma feiticeira capaz de mudar de forma.',
+    shortSynopsis:
+      'Po parte em uma nova aventura para encontrar seu sucessor.',
+    genres: ['Animacao', 'Comedia', 'Aventura'],
+    posterUrl:
+      'https://image.tmdb.org/t/p/w500/kDp1vUBnMpe8ak4rjgl3cLELqjU.jpg',
+    backdropUrl:
+      'https://image.tmdb.org/t/p/w500/kDp1vUBnMpe8ak4rjgl3cLELqjU.jpg',
+    originalLanguage: 'en',
+    worldwideReleaseDate: '2024-03-02T00:00:00.000Z',
   },
 ];
 
@@ -1445,6 +1567,241 @@ async function ensureSeats(
   }
 }
 
+async function ensureAdditionalAgentLocations(
+  companyId: string,
+  operations: Awaited<ReturnType<typeof ensureOperationsLookups>>,
+) {
+  const definitions = [
+    {
+      city: 'Alagoinhas',
+      citySlug: 'alagoinhas',
+      locationKey: 'alagoinhas',
+      ibgeCode: '2900702',
+      complexId: ids.agentComplexAlagoinhas,
+      roomId: ids.agentRoomAlagoinhas,
+      code: 'CX-AGENT-ALA',
+      cinemaName: 'Cine Agreste Alagoinhas',
+      address: 'Av. Demonstracao, 100',
+      roomName: 'Sala Agreste',
+      capacity: 32,
+      rows: ['A', 'B', 'C', 'D'],
+      columns: 8,
+    },
+    {
+      city: 'Camaçari',
+      citySlug: 'camacari',
+      locationKey: 'camacari',
+      ibgeCode: '2905701',
+      complexId: ids.agentComplexCamacari,
+      roomId: ids.agentRoomCamacari,
+      code: 'CX-AGENT-CAM',
+      cinemaName: 'Cine Costa Camaçari',
+      address: 'Av. Demonstracao, 200',
+      roomName: 'Sala Costa',
+      capacity: 50,
+      rows: ['A', 'B', 'C', 'D', 'E'],
+      columns: 10,
+    },
+    {
+      city: 'Vitória da Conquista',
+      citySlug: 'vitoria-da-conquista',
+      locationKey: 'vitoria-da-conquista',
+      ibgeCode: '2933307',
+      complexId: ids.agentComplexVitoria,
+      roomId: ids.agentRoomVitoria,
+      code: 'CX-AGENT-VDC',
+      cinemaName: 'Cine Conquista',
+      address: 'Av. Demonstracao, 300',
+      roomName: 'Sala Conquista',
+      capacity: 60,
+      rows: ['A', 'B', 'C', 'D', 'E', 'F'],
+      columns: 10,
+    },
+    {
+      city: 'Salvador',
+      citySlug: 'salvador',
+      locationKey: 'salvador-segundo',
+      ibgeCode: '2927408',
+      complexId: ids.agentComplexSalvadorSecond,
+      roomId: ids.agentRoomSalvadorSecond,
+      code: 'CX-AGENT-SAL-2',
+      cinemaName: 'Cine Avenida Salvador',
+      address: 'Av. Demonstracao, 400',
+      roomName: 'Sala Avenida',
+      capacity: 40,
+      rows: ['A', 'B', 'C', 'D'],
+      columns: 10,
+    },
+    {
+      city: 'Feira de Santana',
+      citySlug: 'feira-de-santana',
+      locationKey: 'feira-segundo',
+      ibgeCode: '2910800',
+      complexId: ids.agentComplexFeiraSecond,
+      roomId: ids.agentRoomFeiraSecond,
+      code: 'CX-AGENT-FSA-2',
+      cinemaName: 'Cine Boulevard Feira',
+      address: 'Av. Demonstracao, 500',
+      roomName: 'Sala Boulevard',
+      capacity: 40,
+      rows: ['A', 'B', 'C', 'D'],
+      columns: 10,
+    },
+    {
+      city: 'Alagoinhas',
+      citySlug: 'alagoinhas',
+      locationKey: 'alagoinhas-segundo',
+      ibgeCode: '2900702',
+      complexId: ids.agentComplexAlagoinhasSecond,
+      roomId: ids.agentRoomAlagoinhasSecond,
+      code: 'CX-AGENT-ALA-2',
+      cinemaName: 'Cine Nordeste',
+      address: 'Av. Demonstracao, 600',
+      roomName: 'Sala Nordeste',
+      capacity: 40,
+      rows: ['A', 'B', 'C', 'D'],
+      columns: 10,
+    },
+    {
+      city: 'Camaçari',
+      citySlug: 'camacari',
+      locationKey: 'camacari-segundo',
+      ibgeCode: '2905701',
+      complexId: ids.agentComplexCamacariSecond,
+      roomId: ids.agentRoomCamacariSecond,
+      code: 'CX-AGENT-CAM-2',
+      cinemaName: 'Cine Atlântico Camaçari',
+      address: 'Av. Demonstracao, 700',
+      roomName: 'Sala Atlântico',
+      capacity: 48,
+      rows: ['A', 'B', 'C', 'D', 'E', 'F'],
+      columns: 8,
+    },
+    {
+      city: 'Vitória da Conquista',
+      citySlug: 'vitoria-da-conquista',
+      locationKey: 'vitoria-da-conquista-segundo',
+      ibgeCode: '2933307',
+      complexId: ids.agentComplexVitoriaSecond,
+      roomId: ids.agentRoomVitoriaSecond,
+      code: 'CX-AGENT-VDC-2',
+      cinemaName: 'Cine Sudoeste',
+      address: 'Av. Demonstracao, 800',
+      roomName: 'Sala Sudoeste',
+      capacity: 48,
+      rows: ['A', 'B', 'C', 'D', 'E', 'F'],
+      columns: 8,
+    },
+  ] as const;
+
+  const locations: Array<{
+    citySlug: string;
+    locationKey: string;
+    complexId: string;
+    roomId: string;
+    capacity: number;
+  }> = [];
+
+  for (const definition of definitions) {
+    const complex = await prisma.cinema_complexes.upsert({
+      where: { code: definition.code },
+      update: {
+        company_id: companyId,
+        name: definition.cinemaName,
+        slug: `cine-${definition.locationKey}`,
+        address: definition.address,
+        city: definition.city,
+        city_slug: definition.citySlug,
+        state: 'BA',
+        timezone: 'America/Bahia',
+        ibge_municipality_code: definition.ibgeCode,
+        active: true,
+      },
+      create: {
+        id: definition.complexId,
+        company_id: companyId,
+        name: definition.cinemaName,
+        slug: `cine-${definition.locationKey}`,
+        code: definition.code,
+        address: definition.address,
+        city: definition.city,
+        city_slug: definition.citySlug,
+        state: 'BA',
+        timezone: 'America/Bahia',
+        ibge_municipality_code: definition.ibgeCode,
+        active: true,
+      },
+    });
+
+    const room = await prisma.rooms.upsert({
+      where: {
+        cinema_complex_id_room_number: {
+          cinema_complex_id: complex.id,
+          room_number: '01',
+        },
+      },
+      update: {
+        name: definition.roomName,
+        capacity: definition.capacity,
+        active: true,
+        projection_type: operations.projectionId,
+        audio_type: operations.audioId,
+        total_rows: definition.rows.length,
+        total_columns: definition.columns,
+      },
+      create: {
+        id: definition.roomId,
+        cinema_complex_id: complex.id,
+        room_number: '01',
+        name: definition.roomName,
+        capacity: definition.capacity,
+        projection_type: operations.projectionId,
+        audio_type: operations.audioId,
+        active: true,
+        total_rows: definition.rows.length,
+        total_columns: definition.columns,
+      },
+    });
+
+    for (const row of definition.rows) {
+      for (let column = 1; column <= definition.columns; column += 1) {
+        const seatCode = `${row}${column}`;
+        await prisma.seats.upsert({
+          where: {
+            room_id_seat_code: { room_id: room.id, seat_code: seatCode },
+          },
+          update: {
+            row_code: row,
+            column_number: column,
+            active: true,
+            accessible: row === 'A' && column <= 2,
+            seat_type: operations.seatTypeId,
+          },
+          create: {
+            room_id: room.id,
+            seat_code: seatCode,
+            row_code: row,
+            column_number: column,
+            active: true,
+            accessible: row === 'A' && column <= 2,
+            seat_type: operations.seatTypeId,
+          },
+        });
+      }
+    }
+
+    locations.push({
+      citySlug: definition.citySlug,
+      locationKey: definition.locationKey,
+      complexId: complex.id,
+      roomId: room.id,
+      capacity: definition.capacity,
+    });
+  }
+
+  return locations;
+}
+
 async function ensureShowtimes(
   catalog: Awaited<ReturnType<typeof ensureCatalog>>,
   complexes: Awaited<ReturnType<typeof ensureComplexes>>,
@@ -1771,6 +2128,122 @@ async function ensureShowcaseShowtimes(
       });
     }
   }
+}
+
+async function ensureAdditionalAgentShowtimes(
+  movies: Awaited<ReturnType<typeof ensureShowcaseCatalog>>,
+  locations: Awaited<ReturnType<typeof ensureAdditionalAgentLocations>>,
+  operations: Awaited<ReturnType<typeof ensureOperationsLookups>>,
+) {
+  const movieBySlug = new Map(movies.map((movie) => [movie.slug, movie.id]));
+  const locationByKey = new Map(
+    locations.map((location) => [location.locationKey, location]),
+  );
+  const definitions = [
+    { id: ids.agentShowtimeAlagoinhasDune, location: 'alagoinhas', movie: 'duna-parte-dois', day: 1, hour: 17, price: 28 },
+    { id: ids.agentShowtimeAlagoinhasOppenheimer, location: 'alagoinhas', movie: 'oppenheimer', day: 2, hour: 20, price: 30 },
+    { id: ids.agentShowtimeAlagoinhasBarbie, location: 'alagoinhas', movie: 'barbie', day: 3, hour: 18, price: 27 },
+    { id: ids.agentShowtimeAlagoinhasKungFu, location: 'alagoinhas', movie: 'kung-fu-panda-4', day: 4, hour: 16, price: 25 },
+    { id: ids.agentShowtimeCamacariBarbie, location: 'camacari', movie: 'barbie', day: 1, hour: 19, price: 32 },
+    { id: ids.agentShowtimeCamacariOppenheimer, location: 'camacari', movie: 'oppenheimer', day: 2, hour: 21, price: 35 },
+    { id: ids.agentShowtimeCamacariBatman, location: 'camacari', movie: 'batman', day: 3, hour: 17, price: 31 },
+    { id: ids.agentShowtimeCamacariKungFu, location: 'camacari', movie: 'kung-fu-panda-4', day: 4, hour: 15, price: 29 },
+    { id: ids.agentShowtimeVitoriaDune, location: 'vitoria-da-conquista', movie: 'duna-parte-dois', day: 1, hour: 18, price: 33 },
+    { id: ids.agentShowtimeVitoriaOppenheimer, location: 'vitoria-da-conquista', movie: 'oppenheimer', day: 2, hour: 20, price: 36 },
+    { id: ids.agentShowtimeVitoriaInsideOut, location: 'vitoria-da-conquista', movie: 'divertida-mente-2', day: 3, hour: 16, price: 28 },
+    { id: ids.agentShowtimeVitoriaBarbie, location: 'vitoria-da-conquista', movie: 'barbie', day: 4, hour: 19, price: 32 },
+    { id: ids.agentShowtimeSalvadorSecondDune, location: 'salvador-segundo', movie: 'duna-parte-dois', day: 1, hour: 18, price: 33 },
+    { id: ids.agentShowtimeSalvadorSecondBarbie, location: 'salvador-segundo', movie: 'barbie', day: 2, hour: 20, price: 35 },
+    { id: ids.agentShowtimeFeiraSecondWakanda, location: 'feira-segundo', movie: 'pantera-negra-wakanda-para-sempre', day: 1, hour: 18, price: 29 },
+    { id: ids.agentShowtimeFeiraSecondOppenheimer, location: 'feira-segundo', movie: 'oppenheimer', day: 2, hour: 20, price: 34 },
+    { id: ids.agentShowtimeAlagoinhasSecondBatman, location: 'alagoinhas-segundo', movie: 'batman', day: 1, hour: 19, price: 29 },
+    { id: ids.agentShowtimeAlagoinhasSecondDune, location: 'alagoinhas-segundo', movie: 'duna-parte-dois', day: 2, hour: 20, price: 31 },
+    { id: ids.agentShowtimeCamacariSecondDune, location: 'camacari-segundo', movie: 'duna-parte-dois', day: 1, hour: 17, price: 32 },
+    { id: ids.agentShowtimeCamacariSecondInsideOut, location: 'camacari-segundo', movie: 'divertida-mente-2', day: 2, hour: 16, price: 27 },
+    { id: ids.agentShowtimeVitoriaSecondKungFu, location: 'vitoria-da-conquista-segundo', movie: 'kung-fu-panda-4', day: 1, hour: 16, price: 28 },
+    { id: ids.agentShowtimeVitoriaSecondBatman, location: 'vitoria-da-conquista-segundo', movie: 'batman', day: 2, hour: 20, price: 35 },
+  ] as const;
+
+  for (const definition of definitions) {
+    const movieId = movieBySlug.get(definition.movie);
+    const location = locationByKey.get(definition.location);
+
+    if (!movieId || !location) {
+      throw new Error(
+        `Dados de demonstração ausentes para ${definition.movie} em ${definition.location}.`,
+      );
+    }
+
+    const window = showtimeWindow(definition.day, definition.hour);
+    await prisma.showtime_schedule.upsert({
+      where: { id: definition.id },
+      update: {
+        cinema_complex_id: location.complexId,
+        room_id: location.roomId,
+        movie_id: movieId,
+        projection_type: operations.projectionId,
+        audio_type: operations.audioId,
+        session_language: operations.languageId,
+        status: operations.statusOpenId,
+        start_time: window.start,
+        end_time: window.end,
+        base_ticket_price: definition.price,
+        available_seats: location.capacity,
+        sold_seats: 0,
+        blocked_seats: 0,
+      },
+      create: {
+        id: definition.id,
+        cinema_complex_id: location.complexId,
+        room_id: location.roomId,
+        movie_id: movieId,
+        projection_type: operations.projectionId,
+        audio_type: operations.audioId,
+        session_language: operations.languageId,
+        status: operations.statusOpenId,
+        start_time: window.start,
+        end_time: window.end,
+        base_ticket_price: definition.price,
+        available_seats: location.capacity,
+        sold_seats: 0,
+        blocked_seats: 0,
+      },
+    });
+
+    const seats = await prisma.seats.findMany({
+      where: { room_id: location.roomId, active: true },
+      select: { id: true },
+    });
+
+    for (const seat of seats) {
+      await prisma.session_seat_status.upsert({
+        where: {
+          showtime_id_seat_id: {
+            showtime_id: definition.id,
+            seat_id: seat.id,
+          },
+        },
+        update: {
+          status: operations.seatStatusAvailableId,
+          sale_id: null,
+          reservation_uuid: null,
+          reservation_date: null,
+          expiration_date: null,
+        },
+        create: {
+          showtime_id: definition.id,
+          seat_id: seat.id,
+          status: operations.seatStatusAvailableId,
+          sale_id: null,
+          reservation_uuid: null,
+          reservation_date: null,
+          expiration_date: null,
+        },
+      });
+    }
+  }
+
+  return definitions.length;
 }
 
 async function ensureProducts(
@@ -2309,7 +2782,63 @@ async function ensureReadyCheckoutFixture({
 }
 
 async function main() {
+  const agentOnly = process.argv.includes('--agent-only');
+  if (!agentOnly) {
+    requireEnv('E2E_CUSTOMER_PASSWORD');
+  }
+
   const company = await ensureCompany();
+
+  if (agentOnly) {
+    const operations = await ensureOperationsLookups(company.id);
+    const catalog = await ensureCatalog(company.id);
+    const showcaseCatalog = await ensureShowcaseCatalog(company.id);
+    const complexes = await ensureComplexes(company.id, operations);
+
+    await ensureSeats(complexes, operations);
+    await ensureShowtimes(catalog, complexes, operations);
+    await ensureShowcaseShowtimes(showcaseCatalog, complexes, operations);
+    const additionalLocations = await ensureAdditionalAgentLocations(
+      company.id,
+      operations,
+    );
+    const additionalShowtimeCount = await ensureAdditionalAgentShowtimes(
+      showcaseCatalog,
+      additionalLocations,
+      operations,
+    );
+
+    console.log('✅ Seed de demonstração do agente concluído.');
+    console.log(
+      JSON.stringify(
+        {
+          tenantSlug: FIXTURE.tenantSlug,
+          cities: [...new Set([
+            FIXTURE.citySlug,
+            FIXTURE.secondCitySlug,
+            ...additionalLocations.map((location) => location.citySlug),
+          ])],
+          additionalCinemas: additionalLocations.length,
+          totalDemonstrationCinemas: additionalLocations.length + 2,
+          additionalShowtimes: additionalShowtimeCount,
+          totalDemonstrationShowtimes: 12 + additionalShowtimeCount,
+          movies: showcaseCatalog.map((movie) => ({
+            slug: movie.slug,
+            title: SHOWCASE_MOVIES.find((item) => item.slug === movie.slug)
+              ?.brazilTitle,
+          })),
+          exampleQueries: [
+            'Quais filmes estão em cartaz em Salvador, BA?',
+            'Quais sessões de Duna estão disponíveis em Feira de Santana, BA?',
+          ],
+        },
+        null,
+        2,
+      ),
+    );
+    return;
+  }
+
   const demoPeerCompany = await ensureDemoPeerCompany();
   await ensureTaxLookups(company.id);
   await ensureFinanceLookups(company.id);

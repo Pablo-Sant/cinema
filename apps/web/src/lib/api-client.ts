@@ -1,13 +1,11 @@
 import axios, { type AxiosError } from 'axios';
-import {
-  getTenantSlugFromHost,
-  getTenantSlugFromPathname,
-} from '@/lib/tenant-routing';
+import { getTenantSlugFromHost, getTenantSlugFromPathname } from '@/lib/tenant-routing';
 
 const MAX_RETRIES = 3;
 const RETRY_DELAY_BASE_MS = 500;
 
-const RETRYABLE_STATUS_CODES = new Set([502, 503, 504, 408, 429]);
+const RETRYABLE_STATUS_CODES = new Set([502, 503, 504, 408]);
+const RETRYABLE_METHODS = new Set(['get', 'head', 'options']);
 
 function isRetryable(error: AxiosError): boolean {
   if (error.code === 'ERR_CANCELED') return false;
@@ -19,8 +17,14 @@ function delay(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+const publicApiBaseUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000';
+const apiBaseUrl =
+  typeof window === 'undefined'
+    ? process.env.API_INTERNAL_URL || publicApiBaseUrl
+    : publicApiBaseUrl;
+
 const apiInstance = axios.create({
-  baseURL: process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000',
+  baseURL: apiBaseUrl,
   withCredentials: true,
   timeout: 15_000,
   headers: {
@@ -48,7 +52,8 @@ apiInstance.interceptors.request.use((config) => {
   return config;
 });
 
-// Retry interceptor for transient failures (5xx, network errors)
+// Retry idempotent reads for transient failures. Avoid retrying 429 and writes:
+// retries can worsen throttling or duplicate a checkout/payment request.
 apiInstance.interceptors.response.use(undefined, async (error: AxiosError) => {
   const config = error.config;
   if (!config) return Promise.reject(error);
@@ -56,15 +61,15 @@ apiInstance.interceptors.response.use(undefined, async (error: AxiosError) => {
   const configRecord = config as unknown as Record<string, unknown>;
   const retryCount = (configRecord.__retryCount as number) ?? 0;
 
-  if (retryCount >= MAX_RETRIES || !isRetryable(error)) {
+  const method = (config.method ?? 'get').toLowerCase();
+  if (retryCount >= MAX_RETRIES || !RETRYABLE_METHODS.has(method) || !isRetryable(error)) {
     return Promise.reject(error);
   }
 
   configRecord.__retryCount = retryCount + 1;
 
   // Exponential backoff with jitter
-  const backoff =
-    RETRY_DELAY_BASE_MS * Math.pow(2, retryCount) + Math.random() * 200;
+  const backoff = RETRY_DELAY_BASE_MS * Math.pow(2, retryCount) + Math.random() * 200;
   await delay(backoff);
 
   return apiInstance(config);
@@ -160,9 +165,7 @@ export const publicApi = {
       },
     }),
 
-  publicControllerGetCitiesV1: ({
-    tenantSlug,
-  }: TenantParams): Promise<ApiResponse<ApiList>> =>
+  publicControllerGetCitiesV1: ({ tenantSlug }: TenantParams): Promise<ApiResponse<ApiList>> =>
     apiInstance.get(`/v1/public/companies/${tenantSlug}/cities`),
 
   publicControllerGetCinemasByCityV1: ({
@@ -234,15 +237,13 @@ export const publicApi = {
     query: string;
     citySlug?: string;
     signal?: AbortSignal;
-    }): Promise<ApiResponse<ApiList>> =>
+  }): Promise<ApiResponse<ApiList>> =>
     apiInstance.get(`/v1/public/companies/${tenantSlug}/search`, {
       params: { q: query, city_slug: citySlug },
       signal,
     }),
 
-  publicControllerGetTicketTypesV1: ({
-    tenantSlug,
-  }: TenantParams): Promise<ApiResponse<ApiList>> =>
+  publicControllerGetTicketTypesV1: ({ tenantSlug }: TenantParams): Promise<ApiResponse<ApiList>> =>
     apiInstance.get(`/v1/public/companies/${tenantSlug}/ticket-types`),
 
   publicControllerGetPaymentMethodsV1: ({
@@ -263,13 +264,12 @@ export const customerApi = {
   customerProfileGetV1: (): Promise<ApiResponse<ApiObject>> =>
     apiInstance.get('/v1/customer/profile'),
 
-  customerProfileUpdateV1: (
-    payload: ApiObject,
-  ): Promise<ApiResponse<ApiObject>> => apiInstance.put('/v1/customer/profile', payload),
+  customerProfileUpdateV1: (payload: ApiObject): Promise<ApiResponse<ApiObject>> =>
+    apiInstance.put('/v1/customer/profile', payload),
 
-  customerProfileRequestEmailChangeV1: (
-    payload: { new_email: string },
-  ): Promise<ApiResponse<ApiObject>> =>
+  customerProfileRequestEmailChangeV1: (payload: {
+    new_email: string;
+  }): Promise<ApiResponse<ApiObject>> =>
     apiInstance.post('/v1/customer/profile/email-change/request', payload),
 
   customerProfileConfirmEmailChangeV1: (payload: {
@@ -300,9 +300,7 @@ export const customerApi = {
   customerRefundRequestsFindAllV1: (): Promise<ApiResponse<ApiList>> =>
     apiInstance.get('/v1/customer/refund-requests'),
 
-  customerRefundRequestsFindOneV1: (
-    requestId: string,
-  ): Promise<ApiResponse<ApiObject>> =>
+  customerRefundRequestsFindOneV1: (requestId: string): Promise<ApiResponse<ApiObject>> =>
     apiInstance.get(`/v1/customer/refund-requests/${requestId}`),
 
   customerTicketsFindAllV1: (): Promise<ApiResponse<ApiList>> =>
@@ -314,27 +312,21 @@ export const customerApi = {
   customerTicketDownloadPdfUrl: (ticketId: string): string =>
     `${String(apiInstance.defaults.baseURL || 'http://localhost:4000').replace(/\/v1\/?$/, '')}/v1/customer/tickets/${ticketId}/pdf`,
 
-  customerTicketResendEmailV1: (
-    ticketId: string,
-  ): Promise<ApiResponse<ApiObject>> =>
+  customerTicketResendEmailV1: (ticketId: string): Promise<ApiResponse<ApiObject>> =>
     apiInstance.post(`/v1/customer/tickets/${ticketId}/resend-email`),
 
   customerSecuritySessionsFindAllV1: (): Promise<ApiResponse<ApiList>> =>
     apiInstance.get('/v1/customer/security/sessions'),
 
-  customerSecuritySessionsDeleteV1: (
-    sessionId: string,
-  ): Promise<ApiResponse<void>> =>
+  customerSecuritySessionsDeleteV1: (sessionId: string): Promise<ApiResponse<void>> =>
     apiInstance.delete(`/v1/customer/security/sessions/${sessionId}`),
 
-  customerSecuritySessionsRevokeOthersV1: (
-    payload?: { keep_session_id?: string },
-  ): Promise<ApiResponse<ApiObject>> =>
+  customerSecuritySessionsRevokeOthersV1: (payload?: {
+    keep_session_id?: string;
+  }): Promise<ApiResponse<ApiObject>> =>
     apiInstance.post('/v1/customer/security/sessions/revoke-others', payload || {}),
 
-  customerPrivacyExportV1: (
-    payload?: { format?: 'json' },
-  ): Promise<ApiResponse<ApiObject>> =>
+  customerPrivacyExportV1: (payload?: { format?: 'json' }): Promise<ApiResponse<ApiObject>> =>
     apiInstance.post('/v1/customer/privacy/export', payload || {}),
 
   customerPrivacyDeleteRequestV1: (payload: {
@@ -374,22 +366,44 @@ export const customerApi = {
     payload: ApiObject,
     idempotencyKey?: string,
   ): Promise<ApiResponse<ApiObject>> =>
-    apiInstance.post(
-      `/v1/customer/checkout-sessions/${checkoutId}/payment-attempts`,
-      payload,
-      {
-        headers: {
-          'x-tenant-slug': tenantSlug,
-          ...(idempotencyKey ? { 'idempotency-key': idempotencyKey } : {}),
-        },
+    apiInstance.post(`/v1/customer/checkout-sessions/${checkoutId}/payment-attempts`, payload, {
+      headers: {
+        'x-tenant-slug': tenantSlug,
+        ...(idempotencyKey ? { 'idempotency-key': idempotencyKey } : {}),
       },
-    ),
+    }),
 
   customerCheckoutPaymentStatusV1: (
     tenantSlug: string,
     checkoutId: string,
   ): Promise<ApiResponse<ApiObject>> =>
     apiInstance.get(`/v1/customer/checkout-sessions/${checkoutId}/payment-status`, {
+      headers: { 'x-tenant-slug': tenantSlug },
+    }),
+
+  customerSeatReservationsCreateV1: (
+    tenantSlug: string,
+    payload: { showtime_id: string; seat_ids: string[] },
+  ): Promise<ApiResponse<ApiObject>> =>
+    apiInstance.post(
+      '/v1/customer/seat-reservations',
+      { ...payload, tenant_slug: tenantSlug },
+      { headers: { 'x-tenant-slug': tenantSlug } },
+    ),
+
+  customerSeatReservationsFindForShowtimeV1: (
+    tenantSlug: string,
+    showtimeId: string,
+  ): Promise<ApiResponse<ApiObject | null>> =>
+    apiInstance.get(`/v1/customer/seat-reservations/showtimes/${showtimeId}`, {
+      headers: { 'x-tenant-slug': tenantSlug },
+    }),
+
+  customerSeatReservationsReleaseForShowtimeV1: (
+    tenantSlug: string,
+    showtimeId: string,
+  ): Promise<ApiResponse<{ released: boolean; reservation_uuid?: string }>> =>
+    apiInstance.delete(`/v1/customer/seat-reservations/showtimes/${showtimeId}`, {
       headers: { 'x-tenant-slug': tenantSlug },
     }),
 };

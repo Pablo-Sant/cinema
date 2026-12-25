@@ -51,6 +51,149 @@ export class PublicController {
     return this.publicService.getCompanies();
   }
 
+  @Get('cinemas')
+  @Public()
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Buscar cinemas por cidade em todos os tenants públicos',
+    description:
+      'Retorna cinemas ativos de empresas públicas pela cidade. cinema_query filtra nome, slug ou código; state diferencia cidades homônimas.',
+  })
+  @ApiQuery({
+    name: 'city',
+    required: true,
+    description: 'Nome ou slug da cidade, por exemplo Alagoinhas.',
+  })
+  @ApiQuery({
+    name: 'state',
+    required: false,
+    description: 'UF opcional para desambiguar cidades, por exemplo BA.',
+  })
+  @ApiQuery({
+    name: 'cinema_query',
+    required: false,
+    description: 'Filtra pelo nome, slug ou código do cinema.',
+  })
+  @ApiResponse({ status: 200, description: 'Cinemas encontrados na cidade.' })
+  async getCinemasAcrossTenantsByCity(
+    @Query('city') city: string,
+    @Query('state') state?: string,
+    @Query('cinema_query') cinemaQuery?: string,
+  ) {
+    return this.publicService.getCinemasAcrossTenantsByCity(
+      city,
+      state,
+      cinemaQuery,
+    );
+  }
+
+  @Get('movies')
+  @Public()
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Buscar filmes em cartaz por cidade em todos os tenants',
+    description:
+      'Retorna filmes com sessões futuras abertas em cinemas ativos da cidade. A rede é resolvida internamente.',
+  })
+  @ApiQuery({ name: 'city', required: true })
+  @ApiQuery({ name: 'state', required: false })
+  @ApiQuery({
+    name: 'cinema_id',
+    required: false,
+    description: 'Limita a busca a um cinema da cidade.',
+  })
+  @ApiQuery({
+    name: 'filme_query',
+    required: false,
+    description: 'Busca por título, título original ou slug do filme.',
+  })
+  @ApiQuery({
+    name: 'cinema_query',
+    required: false,
+    description: 'Filtra pelo nome, slug ou código do cinema.',
+  })
+  @ApiResponse({ status: 200, description: 'Filmes em cartaz encontrados.' })
+  async getMoviesAcrossTenantsByCity(
+    @Query('city') city: string,
+    @Query('state') state?: string,
+    @Query('cinema_id') cinemaId?: string,
+    @Query('cinema_query') cinemaQuery?: string,
+    @Query('filme_query') filmeQuery?: string,
+  ) {
+    return this.publicService.getMoviesAcrossTenantsByCity(city, {
+      state,
+      cinemaId,
+      cinemaQuery,
+      filmeQuery,
+    });
+  }
+
+  @Get('movie-information')
+  @Public()
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Buscar informações de filmes pelo título, sem exigir cidade',
+    description:
+      'Pesquisa filmes ativos cadastrados e retorna informações como sinopse, elenco, classificação, avaliação e imagens. Retorna até 10 correspondências.',
+  })
+  @ApiQuery({
+    name: 'filme_query',
+    required: true,
+    description: 'Parte do título em português, título original ou slug.',
+  })
+  @ApiResponse({ status: 200, description: 'Filmes correspondentes à busca.' })
+  async searchMovieInformation(@Query('filme_query') filmeQuery: string) {
+    return this.publicService.searchMovieInformation(filmeQuery);
+  }
+
+  @Get('showtimes')
+  @Public()
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Buscar sessões por cidade em todos os tenants',
+    description:
+      'Retorna sessões futuras abertas com assentos disponíveis. Filme e cinema são filtros opcionais.',
+  })
+  @ApiQuery({ name: 'city', required: true })
+  @ApiQuery({ name: 'state', required: false })
+  @ApiQuery({ name: 'cinema_id', required: false })
+  @ApiQuery({ name: 'cinema_query', required: false })
+  @ApiQuery({ name: 'movie_id', required: false })
+  @ApiQuery({ name: 'filme_query', required: false })
+  @ApiQuery({ name: 'date', required: false, description: 'YYYY-MM-DD' })
+  @ApiQuery({ name: 'page', required: false, example: 1 })
+  @ApiQuery({ name: 'limit', required: false, example: 50 })
+  @ApiResponse({ status: 200, description: 'Sessões encontradas.' })
+  async getShowtimesAcrossTenantsByCity(
+    @Query('city') city: string,
+    @Query('state') state?: string,
+    @Query('cinema_id') cinemaId?: string,
+    @Query('cinema_query') cinemaQuery?: string,
+    @Query('movie_id') movieId?: string,
+    @Query('filme_query') filmeQuery?: string,
+    @Query('date') date?: string,
+    @Query('page') page?: string,
+    @Query('limit') limit?: string,
+  ) {
+    const parsedPage =
+      page && Number.isFinite(Number(page)) ? Math.max(1, Number(page)) : 1;
+    const parsedLimit =
+      limit && Number.isFinite(Number(limit))
+        ? Math.min(100, Math.max(1, Number(limit)))
+        : 50;
+
+    return this.publicService.getShowtimesAcrossTenantsByCity(city, {
+      state,
+      cinemaId,
+      cinemaQuery,
+      movieId,
+      filmeQuery,
+      date,
+      page: parsedPage,
+      limit: parsedLimit,
+    });
+  }
+
   @Get('tenants/resolve')
   @Public()
   @HttpCode(HttpStatus.OK)
