@@ -1,7 +1,7 @@
-import { notFound } from "next/navigation";
-import { MovieBrowser } from "@/components/cinema/movie-browser";
-import { SectionHeading } from "@/components/ui/section-heading";
-import { getTenantCity, getTenantMovies } from "@/lib/storefront/api";
+import { notFound } from 'next/navigation';
+import { MovieBrowser } from '@/components/cinema/movie-browser';
+import { SectionHeading } from '@/components/ui/section-heading';
+import { getTenantCity, getTenantMovies } from '@/lib/storefront/api';
 
 export default async function TenantMoviesPage({
   params,
@@ -23,7 +23,7 @@ export default async function TenantMoviesPage({
       <SectionHeading
         eyebrow={city.name}
         title="Todos os filmes"
-        description="Filmes com sessões disponíveis neste tenant e nesta cidade."
+        description="Encontre seu próximo filme, compare as opções e escolha uma sessão para continuar."
       />
       <MovieBrowser citySlug={citySlug} movies={movies} tenantSlug={tenant_slug} />
     </main>

@@ -39,11 +39,16 @@ describe('PublicService', () => {
         findUnique: jest.fn(),
         count: jest.fn(),
       },
-      movies: { findMany: jest.fn(), findUnique: jest.fn() },
+      movies: {
+        findMany: jest.fn(),
+        findFirst: jest.fn(),
+        findUnique: jest.fn(),
+      },
       product_prices: { findFirst: productPricesFindFirst },
       ticket_types: { findMany: jest.fn() },
       payment_methods: { findMany: jest.fn() },
       sales: { findFirst: salesFindFirst },
+      cinema_complexes: { findMany: jest.fn() },
       products: { findMany: jest.fn() },
     } as unknown as jest.Mocked<PrismaService>;
 
@@ -213,6 +218,156 @@ describe('PublicService', () => {
     ]);
   });
 
+  it('should list upcoming city movies without scheduled showtimes', async () => {
+    (prisma.cinema_complexes.findMany as jest.Mock).mockResolvedValue([
+      { id: 'cx-1', city_slug: 'salvador', active: true },
+    ]);
+    (prisma.movies.findMany as jest.Mock).mockResolvedValue([
+      {
+        id: 'm-upcoming',
+        slug: 'filme-futuro',
+        brazil_title: 'Filme Futuro',
+        original_title: 'Future Film',
+        worldwide_release_date: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
+        age_rating: null,
+        movie_media: [],
+        category_links: [],
+        movie_cast: [],
+      },
+    ] as never);
+
+    const result = await service.getMoviesByCity('company-1', 'salvador', {
+      status: 'em-breve',
+    });
+
+    expect(prisma.showtime_schedule.findMany).not.toHaveBeenCalled();
+    expect(result).toEqual([
+      expect.objectContaining({
+        id: 'm-upcoming',
+        session_count: 0,
+        city_slugs: ['salvador'],
+      }),
+    ]);
+  });
+
+  it('should return details for an upcoming movie without sessions', async () => {
+    const upcomingMovie = {
+      id: 'm-upcoming',
+      slug: 'filme-futuro',
+      brazil_title: 'Filme Futuro',
+      original_title: 'Future Film',
+      worldwide_release_date: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
+      age_rating: null,
+      movie_media: [],
+      category_links: [],
+      movie_cast: [],
+    };
+    (prisma.cinema_complexes.findMany as jest.Mock).mockResolvedValue([
+      { id: 'cx-1', city_slug: 'salvador', timezone: 'America/Bahia' },
+    ]);
+    (prisma.movies.findFirst as jest.Mock)
+      .mockResolvedValueOnce(upcomingMovie)
+      .mockResolvedValueOnce({ id: 'm-upcoming' });
+    (prisma.showtime_schedule.findMany as jest.Mock).mockResolvedValue([]);
+
+    const result = await service.getMovieBySlugForCity(
+      'company-1',
+      'salvador',
+      'filme-futuro',
+    );
+
+    expect(result).toEqual(
+      expect.objectContaining({
+        id: 'm-upcoming',
+        title: 'Filme Futuro',
+        showtimes: [],
+      }),
+    );
+  });
+
+  it('should include session count, next session, and starting price in movie details', async () => {
+    const movie = {
+      id: 'm1',
+      slug: 'filme-1',
+      brazil_title: 'Filme 1',
+      original_title: 'Movie 1',
+      age_rating: null,
+      movie_media: [],
+      category_links: [],
+      movie_cast: [],
+    };
+    const startTime = new Date(Date.now() + 60 * 60 * 1000);
+    (prisma.cinema_complexes.findMany as jest.Mock).mockResolvedValue([
+      { id: 'cx-1', city_slug: 'salvador', active: true },
+    ]);
+    (prisma.movies.findFirst as jest.Mock)
+      .mockResolvedValueOnce(movie)
+      .mockResolvedValueOnce({ id: 'm1' });
+    (prisma.showtime_schedule.findMany as jest.Mock).mockResolvedValue([
+      {
+        id: 'show-1',
+        movie_id: 'm1',
+        cinema_complex_id: 'cx-1',
+        start_time: startTime,
+        end_time: new Date(startTime.getTime() + 2 * 60 * 60 * 1000),
+        base_ticket_price: 30,
+        available_seats: 24,
+        sold_seats: 0,
+        blocked_seats: 0,
+        cinema_complexes: {
+          id: 'cx-1',
+          name: 'Cinema 1',
+          slug: null,
+          address: null,
+          city: 'Salvador',
+          city_slug: 'salvador',
+          state: 'BA',
+          timezone: 'America/Bahia',
+          active: true,
+        },
+        rooms: null,
+        projection_types: null,
+        audio_types: null,
+        session_languages: null,
+        session_status: { id: 'status-1', name: 'Aberta para Vendas' },
+      },
+    ] as never);
+
+    const result = await service.getMovieBySlugForCity(
+      'company-1',
+      'salvador',
+      'filme-1',
+    );
+
+    expect(result).toEqual(
+      expect.objectContaining({
+        price_from: 30,
+        session_count: 1,
+        next_session: startTime.toISOString(),
+        showtimes: [expect.objectContaining({ id: 'show-1', price_from: 30 })],
+      }),
+    );
+  });
+
+  it('does not allow a public showtime query to escape its tenant complex list', async () => {
+    cinemaComplexesRepository.findAllByCompany.mockResolvedValue([
+      { id: 'company-cinema-1', active: true },
+    ] as never);
+
+    const result = await service.getShowtimesByCompanyPaginated('company-1', {
+      complexId: 'another-company-cinema',
+    });
+
+    expect(result).toEqual({
+      items: [],
+      page: 1,
+      limit: 50,
+      total: 0,
+      total_pages: 1,
+    });
+    expect(prisma.showtime_schedule.findMany).not.toHaveBeenCalled();
+  });
+
   it('should return priced products only when complexId is provided', async () => {
     productsRepository.findAll.mockResolvedValue([
       { id: 'p1' },
@@ -342,6 +497,50 @@ describe('PublicService', () => {
     );
     expect(result.movie).toEqual(
       expect.objectContaining({ title: 'Filme 1', poster_url: 'poster.jpg' }),
+    );
+  });
+
+  it('should report expired seat holds as available in the public map', async () => {
+    showtimesRepository.findById.mockResolvedValue({
+      id: 'show-1',
+      room_id: 'room-1',
+      available_seats: 10,
+      sold_seats: 0,
+      base_ticket_price: 25,
+    } as never);
+    seatsRepository.findByRoomId.mockResolvedValue([
+      {
+        id: 'seat-1',
+        seat_code: 'A1',
+        row_code: 'A',
+        column_number: 1,
+        active: true,
+        accessible: false,
+        seat_types: { name: 'Padrão', additional_value: 0 },
+      },
+    ] as never);
+    sessionSeatStatusRepository.findByShowtimeId.mockResolvedValue([
+      {
+        seat_id: 'seat-1',
+        sale_id: null,
+        reservation_uuid: 'expired-reservation',
+        expiration_date: new Date(Date.now() - 60_000),
+        seat_status: { name: 'Reservado' },
+      },
+    ] as never);
+    (prisma.showtime_schedule.findUnique as jest.Mock).mockResolvedValue({
+      id: 'show-1',
+      movie_id: 'm1',
+      start_time: new Date(Date.now() + 60_000),
+      cinema_complexes: { id: 'cx-1', name: 'Complexo' },
+      rooms: { name: 'Sala 1' },
+    } as never);
+    (prisma.movies.findUnique as jest.Mock).mockResolvedValue(null);
+
+    const result = await service.getShowtimeSeatsMap('show-1');
+
+    expect(result.seats[0]).toEqual(
+      expect.objectContaining({ status: 'Disponível', reserved: false }),
     );
   });
 

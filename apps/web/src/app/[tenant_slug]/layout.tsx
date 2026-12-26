@@ -1,22 +1,29 @@
-import { ReactNode } from "react";
-import { notFound } from "next/navigation";
-import { AppHeader } from "@/components/layout/app-header";
-import { SiteFooter } from "@/components/layout/site-footer";
-import { getTenantCities, getTenantCompany } from "@/lib/storefront/api";
+import { ReactNode } from 'react';
+import { notFound } from 'next/navigation';
+import { AppHeader } from '@/components/layout/app-header';
+import { SiteFooter } from '@/components/layout/site-footer';
+import { getTenantCities, getTenantCompany } from '@/lib/storefront/api';
 
 async function ensureTenantExists(tenantSlug: string) {
-  const apiBase = process.env.NEXT_PUBLIC_API_URL || "http://localhost:4000";
-  try {
-    const response = await fetch(`${apiBase}/v1/public/companies/${tenantSlug}`, {
-      method: "GET",
-      cache: "no-store",
-    });
+  const apiBase =
+    process.env.API_INTERNAL_URL || process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000';
+  let response: Response;
 
-    if (!response.ok) {
-      notFound();
-    }
+  try {
+    response = await fetch(`${apiBase}/v1/public/companies/${tenantSlug}`, {
+      method: 'GET',
+      cache: 'no-store',
+    });
   } catch {
+    throw new Error('Não foi possível conectar à API do cinema.');
+  }
+
+  if (response.status === 404) {
     notFound();
+  }
+
+  if (!response.ok) {
+    throw new Error('Não foi possível validar este cinema agora.');
   }
 }
 

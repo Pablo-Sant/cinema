@@ -4,7 +4,8 @@ import { getTenantSlugFromHost, getTenantSlugFromPathname } from '@/lib/tenant-r
 const MAX_RETRIES = 3;
 const RETRY_DELAY_BASE_MS = 500;
 
-const RETRYABLE_STATUS_CODES = new Set([502, 503, 504, 408, 429]);
+const RETRYABLE_STATUS_CODES = new Set([502, 503, 504, 408]);
+const RETRYABLE_METHODS = new Set(['get', 'head', 'options']);
 
 function isRetryable(error: AxiosError): boolean {
   if (error.code === 'ERR_CANCELED') return false;
@@ -16,11 +17,14 @@ function delay(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-export const apiInstance = axios.create({
-  baseURL:
-    typeof window !== 'undefined'
-      ? window.location.origin
-      : process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000',
+const publicApiBaseUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000';
+const apiBaseUrl =
+  typeof window === 'undefined'
+    ? process.env.API_INTERNAL_URL || publicApiBaseUrl
+    : publicApiBaseUrl;
+
+const apiInstance = axios.create({
+  baseURL: apiBaseUrl,
   withCredentials: true,
   timeout: 15_000,
   headers: {
@@ -48,7 +52,8 @@ apiInstance.interceptors.request.use((config) => {
   return config;
 });
 
-// Retry interceptor for transient failures (5xx, network errors)
+// Retry idempotent reads for transient failures. Avoid retrying 429 and writes:
+// retries can worsen throttling or duplicate a checkout/payment request.
 apiInstance.interceptors.response.use(undefined, async (error: AxiosError) => {
   const config = error.config;
   if (!config) return Promise.reject(error);
@@ -56,7 +61,8 @@ apiInstance.interceptors.response.use(undefined, async (error: AxiosError) => {
   const configRecord = config as unknown as Record<string, unknown>;
   const retryCount = (configRecord.__retryCount as number) ?? 0;
 
-  if (retryCount >= MAX_RETRIES || !isRetryable(error)) {
+  const method = (config.method ?? 'get').toLowerCase();
+  if (retryCount >= MAX_RETRIES || !RETRYABLE_METHODS.has(method) || !isRetryable(error)) {
     return Promise.reject(error);
   }
 
@@ -375,15 +381,30 @@ export const customerApi = {
       headers: { 'x-tenant-slug': tenantSlug },
     }),
 
-  paymentSimulatePaid: (
-    provider: string,
-    payload: { provider_reference: string; external_event_id?: string },
+  customerSeatReservationsCreateV1: (
+    tenantSlug: string,
+    payload: { showtime_id: string; seat_ids: string[] },
   ): Promise<ApiResponse<ApiObject>> =>
-    apiInstance.post(`/v1/payments/webhooks/${provider}`, {
-      status: 'paid',
-      provider_reference: payload.provider_reference,
-      external_event_id: payload.external_event_id ?? `simulate-${Date.now()}`,
-      payment_data: { simulated: true },
+    apiInstance.post(
+      '/v1/customer/seat-reservations',
+      { ...payload, tenant_slug: tenantSlug },
+      { headers: { 'x-tenant-slug': tenantSlug } },
+    ),
+
+  customerSeatReservationsFindForShowtimeV1: (
+    tenantSlug: string,
+    showtimeId: string,
+  ): Promise<ApiResponse<ApiObject | null>> =>
+    apiInstance.get(`/v1/customer/seat-reservations/showtimes/${showtimeId}`, {
+      headers: { 'x-tenant-slug': tenantSlug },
+    }),
+
+  customerSeatReservationsReleaseForShowtimeV1: (
+    tenantSlug: string,
+    showtimeId: string,
+  ): Promise<ApiResponse<{ released: boolean; reservation_uuid?: string }>> =>
+    apiInstance.delete(`/v1/customer/seat-reservations/showtimes/${showtimeId}`, {
+      headers: { 'x-tenant-slug': tenantSlug },
     }),
 };
 
@@ -393,80 +414,6 @@ export const customerAuthApi = {
 
 export const authApi = {
   post: apiInstance.post.bind(apiInstance),
-};
-
-export const posApi = {
-  posSessionsFindAllV1: (params?: {
-    status?: string;
-    cinema_complex_id?: string;
-  }): Promise<ApiResponse<ApiList>> => apiInstance.get('/v1/pos-sessions', { params }),
-
-  posSessionsFindOneV1: (id: string): Promise<ApiResponse<ApiObject>> =>
-    apiInstance.get(`/v1/pos-sessions/${id}`),
-
-  posSessionsCreateV1: (payload: {
-    cinema_complex_id: string;
-    opening_amount: number;
-  }): Promise<ApiResponse<ApiObject>> => apiInstance.post('/v1/pos-sessions', payload),
-
-  posSessionsUpdateV1: (
-    id: string,
-    payload: {
-      status?: string;
-      cash_withdrawn?: number;
-      cash_counted?: number;
-      closing_notes?: string;
-    },
-  ): Promise<ApiResponse<ApiObject>> => apiInstance.put(`/v1/pos-sessions/${id}`, payload),
-
-  posSessionStatusesV1: (): Promise<ApiResponse<ApiList>> =>
-    apiInstance.get('/v1/pos-sessions/statuses'),
-
-  posTransactionsCreateV1: (payload: {
-    pos_session_id: string;
-    transaction_type: string;
-    payment_method: string;
-    amount: number;
-    change_amount?: number;
-    description?: string;
-    reference_type?: string;
-    reference_id?: string;
-  }): Promise<ApiResponse<ApiObject>> => apiInstance.post('/v1/pos-transactions', payload),
-
-  posTransactionsFindBySessionV1: (posSessionId: string): Promise<ApiResponse<ApiList>> =>
-    apiInstance.get(`/v1/pos-transactions/session/${posSessionId}`),
-
-  posPaymentMethodsV1: (): Promise<ApiResponse<ApiList>> =>
-    apiInstance.get('/v1/pos-payment-methods'),
-
-  showtimesFindAllV1: (params?: {
-    cinema_complex_id?: string;
-    movie_id?: string;
-    date?: string;
-    page?: number;
-    limit?: number;
-  }): Promise<ApiResponse<ApiList>> => apiInstance.get('/v1/showtimes', { params }),
-
-  showtimesFindOneV1: (id: string): Promise<ApiResponse<ApiObject>> =>
-    apiInstance.get(`/v1/showtimes/${id}`),
-
-  showtimesSeatsV1: (id: string): Promise<ApiResponse<ApiObject>> =>
-    apiInstance.get(`/v1/showtimes/${id}/seats`),
-
-  ticketTypesFindAllV1: (): Promise<ApiResponse<ApiList>> => apiInstance.get('/v1/ticket-types'),
-
-  productsFindAllV1: (params?: { active?: boolean }): Promise<ApiResponse<ApiList>> =>
-    apiInstance.get('/v1/products', { params }),
-
-  salesCreateV1: (payload: ApiObject): Promise<ApiResponse<ApiObject>> =>
-    apiInstance.post('/v1/sales', payload),
-
-  complexesFindAllV1: (): Promise<ApiResponse<ApiList>> => apiInstance.get('/v1/cinema-complexes'),
-
-  saleTypesFindAllV1: (): Promise<ApiResponse<ApiList>> => apiInstance.get('/v1/sale-types'),
-
-  salesPaymentMethodsV1: (tenantSlug: string): Promise<ApiResponse<ApiList>> =>
-    apiInstance.get(`/v1/public/companies/${tenantSlug}/payment-methods`),
 };
 
 export const resolveCustomerProfile = async (tenantSlug?: string | null) => {

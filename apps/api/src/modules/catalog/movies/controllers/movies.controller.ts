@@ -6,6 +6,7 @@ import {
   Delete,
   Body,
   Param,
+  Query,
   UseGuards,
   HttpCode,
   HttpStatus,
@@ -29,6 +30,7 @@ import {
   ApiBadRequestResponse,
   ApiNotFoundResponse,
   ApiUnauthorizedResponse,
+  ApiQuery,
 } from '@nestjs/swagger';
 
 @ApiTags('Movies')
@@ -83,6 +85,24 @@ export class MoviesController {
   })
   async create(@Body() dto: CreateMovieDto) {
     return this.service.create(dto);
+  }
+
+  @Get('in-theaters')
+  @RequirePermission('movies', 'read')
+  @ApiOperation({
+    summary: 'Buscar filmes em cartaz',
+    description:
+      'Retorna filmes ativos com sessões futuras abertas para venda e assentos disponíveis. Pode filtrar por cidade usando o slug.',
+  })
+  @ApiQuery({
+    name: 'city_slug',
+    required: false,
+    description: 'Filtra as sessões pela cidade, por exemplo feira-de-santana.',
+  })
+  @ApiResponse({ status: 200, description: 'Filmes em cartaz retornados.' })
+  @ApiUnauthorizedResponse({ description: 'JWT ausente ou inválido.' })
+  async findInTheaters(@Query('city_slug') citySlug?: string) {
+    return this.service.findInTheaters(citySlug);
   }
 
   @Get()

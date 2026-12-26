@@ -1,7 +1,7 @@
 import { LoggerService } from 'src/common/services/logger.service';
 import { SeatStatusRepository } from 'src/modules/operations/seat-status/repositories/seat-status.repository';
-import { SessionSeatStatusRepository } from 'src/modules/operations/session_seat_status/repositories/session-seat-status.repository';
 import { SeatReservationStoreService } from '../services/seat-reservation-store.service';
+import { SeatReservationsService } from '../services/seat-reservations.service';
 import { PrismaService } from 'src/prisma/prisma.service';
 import { SeatsReservationGateway } from './seats-reservation.gateway';
 
@@ -17,9 +17,11 @@ describe('SeatsReservationGateway', () => {
   let prisma: jest.Mocked<PrismaService>;
   let seatStatusRepository: jest.Mocked<SeatStatusRepository>;
   let seatReservationStore: jest.Mocked<SeatReservationStoreService>;
+  let seatReservationsService: jest.Mocked<SeatReservationsService>;
   let sessionSeatStatusFindMany: jest.Mock;
   let sessionSeatStatusUpdateMany: jest.Mock;
   let showtimeFindUnique: jest.Mock;
+  let salesFindFirst: jest.Mock;
 
   const makeClient = () => {
     return {
@@ -49,12 +51,14 @@ describe('SeatsReservationGateway', () => {
     sessionSeatStatusFindMany = jest.fn();
     sessionSeatStatusUpdateMany = jest.fn();
     showtimeFindUnique = jest.fn();
+    salesFindFirst = jest.fn();
 
     prisma = {
       $transaction: jest.fn(),
       showtime_schedule: {
         findUnique: showtimeFindUnique,
       },
+      sales: { findFirst: salesFindFirst },
       session_seat_status: {
         findMany: sessionSeatStatusFindMany,
         updateMany: sessionSeatStatusUpdateMany,
@@ -63,6 +67,7 @@ describe('SeatsReservationGateway', () => {
 
     seatStatusRepository = {
       findByNameAndCompany: jest.fn(),
+      findDefaultByCompany: jest.fn().mockResolvedValue(null),
     } as unknown as jest.Mocked<SeatStatusRepository>;
 
     seatReservationStore = {
@@ -74,12 +79,16 @@ describe('SeatsReservationGateway', () => {
       releaseSeatLocks: jest.fn(),
     } as unknown as jest.Mocked<SeatReservationStoreService>;
 
+    seatReservationsService = {
+      reserve: jest.fn(),
+    } as unknown as jest.Mocked<SeatReservationsService>;
+
     gateway = new SeatsReservationGateway(
       logger,
       prisma,
-      {} as SessionSeatStatusRepository,
       seatStatusRepository,
       seatReservationStore,
+      seatReservationsService,
     );
 
     (gateway as any).server = {
@@ -139,10 +148,10 @@ describe('SeatsReservationGateway', () => {
     expect(logger.error).toHaveBeenCalled();
   });
 
-  it('should join showtime and restore reservation when user has one', () => {
+  it('should join showtime and restore reservation from the shared store', async () => {
     const client = makeClient();
     client.data.user = { sub: 'user-1', company_id: 'company-1' };
-    (gateway as any).reservations.set('res-1', {
+    seatReservationStore.findUserReservation.mockResolvedValue({
       showtime_id: 'show-1',
       seat_ids: ['A1', 'A2'],
       expires_at: new Date(Date.now() + 60000),
@@ -153,6 +162,7 @@ describe('SeatsReservationGateway', () => {
     });
 
     gateway.handleJoinShowtime(client, { showtime_id: 'show-1' });
+    await new Promise((resolve) => setImmediate(resolve));
 
     expect(client.join).toHaveBeenCalledWith('showtime:show-1');
     expect(client.emit).toHaveBeenCalledWith('joined-showtime', {
@@ -164,49 +174,21 @@ describe('SeatsReservationGateway', () => {
     );
   });
 
-  it('should emit reservation error when reserved status is missing', async () => {
-    const client = makeClient();
-    client.data.user = { sub: 'user-1', company_id: 'company-1' };
-    showtimeFindUnique.mockResolvedValue({
-      id: 'show-1',
-      cinema_complexes: { company_id: 'company-1' },
-    } as never);
-    seatStatusRepository.findByNameAndCompany.mockResolvedValue(null);
-
-    await gateway.handleReserveSeats(client, {
-      showtime_id: 'show-1',
-      seat_ids: ['A1'],
-    });
-
-    expect(client.emit).toHaveBeenCalledWith(
-      'reservation-error',
-      expect.objectContaining({ message: 'Status de reserva não configurado' }),
-    );
-  });
-
-  it('should reserve seats successfully and notify room', async () => {
+  it('should reserve through the shared reservation service and notify the room', async () => {
     const client = makeClient();
     client.data.user = { sub: 'user-1', company_id: 'company-1' };
     const roomEmit = jest.fn();
     (gateway as any).server = {
       to: jest.fn().mockReturnValue({ emit: roomEmit }),
     };
-
-    showtimeFindUnique.mockResolvedValue({
-      id: 'show-1',
-      cinema_complexes: { company_id: 'company-1' },
-    } as never);
-    seatStatusRepository.findByNameAndCompany.mockResolvedValue({
-      id: 'reserved-status',
-    } as never);
-    prisma.$transaction.mockImplementation(async (cb: any) => {
-      const tx = {
-        session_seat_status: {
-          findFirst: jest.fn().mockResolvedValue(null),
-          updateMany: jest.fn().mockResolvedValue({ count: 2 }),
-        },
-      };
-      await cb(tx);
+    seatReservationsService.reserve.mockResolvedValue({
+      showtime_id: 'show-1',
+      seat_ids: ['A1', 'A2'],
+      expires_at: new Date(Date.now() + 60000),
+      socket_id: 'socket-1',
+      reservation_uuid: 'res-1',
+      user_id: 'user-1',
+      company_id: 'company-1',
     });
 
     await gateway.handleReserveSeats(client, {
@@ -214,36 +196,29 @@ describe('SeatsReservationGateway', () => {
       seat_ids: ['A1', 'A2'],
     });
 
+    expect(seatReservationsService.reserve).toHaveBeenCalledWith({
+      showtimeId: 'show-1',
+      seatIds: ['A1', 'A2'],
+      companyId: 'company-1',
+      userId: 'user-1',
+      socketId: 'socket-1',
+    });
     expect(client.emit).toHaveBeenCalledWith(
       'reservation-success',
       expect.objectContaining({ seat_ids: ['A1', 'A2'] }),
     );
-    expect(seatReservationStore.tryAcquireSeatLocks).toHaveBeenCalled();
     expect(roomEmit).toHaveBeenCalledWith(
       'seats-reserved',
       expect.objectContaining({ seat_ids: ['A1', 'A2'] }),
     );
   });
 
-  it('should emit reservation error when seat is unavailable in transaction', async () => {
+  it('should emit reservation error when the shared reservation service rejects', async () => {
     const client = makeClient();
     client.data.user = { sub: 'user-1', company_id: 'company-1' };
-    showtimeFindUnique.mockResolvedValue({
-      id: 'show-1',
-      cinema_complexes: { company_id: 'company-1' },
-    } as never);
-    seatStatusRepository.findByNameAndCompany.mockResolvedValue({
-      id: 'reserved-status',
-    } as never);
-    prisma.$transaction.mockImplementation(async (cb: any) => {
-      const tx = {
-        session_seat_status: {
-          findFirst: jest.fn().mockResolvedValue({ seat_id: 'A1' }),
-          updateMany: jest.fn(),
-        },
-      };
-      await cb(tx);
-    });
+    seatReservationsService.reserve.mockRejectedValue(
+      new Error('Assento A1 não está disponível.'),
+    );
 
     await gateway.handleReserveSeats(client, {
       showtime_id: 'show-1',
@@ -254,70 +229,6 @@ describe('SeatsReservationGateway', () => {
       'reservation-error',
       expect.objectContaining({
         message: expect.stringContaining('não está disponível'),
-      }),
-    );
-    expect(seatReservationStore.releaseSeatLocks).toHaveBeenCalled();
-  });
-
-  it('should emit reservation error when update count differs from requested seats', async () => {
-    const client = makeClient();
-    client.data.user = { sub: 'user-1', company_id: 'company-1' };
-    showtimeFindUnique.mockResolvedValue({
-      id: 'show-1',
-      cinema_complexes: { company_id: 'company-1' },
-    } as never);
-    seatStatusRepository.findByNameAndCompany.mockResolvedValue({
-      id: 'reserved-status',
-    } as never);
-    prisma.$transaction.mockImplementation(async (cb: any) => {
-      const tx = {
-        session_seat_status: {
-          findFirst: jest.fn().mockResolvedValue(null),
-          updateMany: jest.fn().mockResolvedValue({ count: 1 }),
-        },
-      };
-      await cb(tx);
-    });
-
-    await gateway.handleReserveSeats(client, {
-      showtime_id: 'show-1',
-      seat_ids: ['A1', 'A2'],
-    });
-
-    expect(client.emit).toHaveBeenCalledWith(
-      'reservation-error',
-      expect.objectContaining({
-        message: expect.stringContaining('Não foi possível reservar todos'),
-      }),
-    );
-    expect(seatReservationStore.releaseSeatLocks).toHaveBeenCalled();
-  });
-
-  it('should emit reservation error when redis lock acquisition fails', async () => {
-    const client = makeClient();
-    client.data.user = { sub: 'user-1', company_id: 'company-1' };
-    showtimeFindUnique.mockResolvedValue({
-      id: 'show-1',
-      cinema_complexes: { company_id: 'company-1' },
-    } as never);
-    seatStatusRepository.findByNameAndCompany.mockResolvedValue({
-      id: 'reserved-status',
-    } as never);
-    seatReservationStore.tryAcquireSeatLocks.mockResolvedValue({
-      acquired: false,
-      conflictingSeatIds: ['A1'],
-    } as never);
-
-    await gateway.handleReserveSeats(client, {
-      showtime_id: 'show-1',
-      seat_ids: ['A1'],
-    });
-
-    expect(prisma.$transaction).not.toHaveBeenCalled();
-    expect(client.emit).toHaveBeenCalledWith(
-      'reservation-error',
-      expect.objectContaining({
-        message: expect.stringContaining('A1'),
       }),
     );
   });
@@ -354,6 +265,13 @@ describe('SeatsReservationGateway', () => {
       user_id: 'user-1',
       company_id: 'company-1',
     });
+    showtimeFindUnique.mockResolvedValue({
+      cinema_complex_id: 'complex-1',
+      cinema_complexes: { company_id: 'company-1' },
+    });
+    salesFindFirst.mockResolvedValue({
+      tickets: [{ seat_id: 'A1' }, { seat_id: 'A2' }],
+    });
     sessionSeatStatusUpdateMany.mockResolvedValue({ count: 2 } as never);
 
     await gateway.handleConfirmReservation(client, {
@@ -385,6 +303,11 @@ describe('SeatsReservationGateway', () => {
       reservation_uuid: 'res-1',
       company_id: 'company-1',
     });
+    showtimeFindUnique.mockResolvedValue({
+      cinema_complex_id: 'complex-1',
+      cinema_complexes: { company_id: 'company-1' },
+    });
+    salesFindFirst.mockResolvedValue({ tickets: [{ seat_id: 'A1' }] });
     sessionSeatStatusUpdateMany.mockRejectedValue(new Error('db error'));
 
     await gateway.handleConfirmReservation(client, {
@@ -508,6 +431,41 @@ describe('SeatsReservationGateway', () => {
     expect(logger.warn).toHaveBeenCalledWith(
       expect.stringContaining('Available status not found'),
       'SeatsReservationGateway',
+    );
+  });
+
+  it('should release reservations when the tenant uses the Livre default status', async () => {
+    const roomEmit = jest.fn();
+    (gateway as any).server = {
+      to: jest.fn().mockReturnValue({ emit: roomEmit }),
+    };
+    (gateway as any).reservations.set('res-livre', {
+      showtime_id: 'show-1',
+      seat_ids: ['A1'],
+      expires_at: new Date(Date.now() - 1000),
+      socket_id: 'socket-1',
+      reservation_uuid: 'res-livre',
+      company_id: 'company-1',
+    });
+    seatStatusRepository.findByNameAndCompany.mockImplementation(
+      async (name) =>
+        name === 'Livre' ? ({ id: 'livre-status' } as never) : null,
+    );
+    sessionSeatStatusUpdateMany.mockResolvedValue({ count: 1 } as never);
+
+    await (gateway as any).expireReservation('res-livre');
+
+    expect(sessionSeatStatusUpdateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ status: 'livre-status' }),
+      }),
+    );
+    expect(roomEmit).toHaveBeenCalledWith(
+      'seats-released',
+      expect.objectContaining({
+        seat_ids: ['A1'],
+        reservation_uuid: 'res-livre',
+      }),
     );
   });
 

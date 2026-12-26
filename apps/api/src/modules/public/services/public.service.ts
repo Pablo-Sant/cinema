@@ -1,4 +1,8 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { Prisma, products } from '@repo/db';
 import { PrismaService } from 'src/prisma/prisma.service';
 import { CinemaComplexesRepository } from 'src/modules/operations/cinema-complexes/repositories/cinema-complexes.repository';
@@ -49,6 +53,10 @@ export class PublicService {
     }).format(date);
   }
 
+  private getLocalDateStart(date: Date, timeZone?: string | null) {
+    return new Date(`${this.toLocalDateKey(date, timeZone)}T00:00:00.000Z`);
+  }
+
   private matchesLocalDate(
     date: Date,
     expectedDate: string | undefined,
@@ -80,6 +88,224 @@ export class PublicService {
       orderBy: {
         corporate_name: 'asc',
       },
+    });
+  }
+
+  async getCinemasAcrossTenantsByCity(
+    cityName: string,
+    state?: string,
+    cinemaQuery?: string,
+  ) {
+    const normalizedCity = cityName?.trim();
+    if (!normalizedCity) {
+      throw new BadRequestException('Informe a cidade para buscar cinemas');
+    }
+
+    return this.cinemaComplexesRepository.findActivePublicByCity(
+      normalizedCity,
+      state?.trim() || undefined,
+      cinemaQuery?.trim() || undefined,
+    );
+  }
+
+  async getMoviesAcrossTenantsByCity(
+    cityName: string,
+    options?: {
+      state?: string;
+      cinemaId?: string;
+      cinemaQuery?: string;
+      filmeQuery?: string;
+    },
+  ) {
+    const cinemas = await this.getGlobalCinemaScope(cityName, options);
+    if (cinemas.length === 0) return [];
+
+    const companyIds = [
+      ...new Set(
+        cinemas.flatMap((cinema) =>
+          cinema.company ? [cinema.company.id] : [],
+        ),
+      ),
+    ];
+    if (companyIds.length === 0) return [];
+    const cinemaIds = cinemas.map((cinema) => cinema.id);
+    const showtimes = await this.findGlobalShowtimes(cinemaIds);
+    const movieIds = [...new Set(showtimes.map((showtime) => showtime.movie_id))];
+    if (movieIds.length === 0) return [];
+
+    const filmeQuery = options?.filmeQuery?.trim();
+    const movies = await this.prisma.movies.findMany({
+      where: {
+        company_id: { in: companyIds },
+        active: true,
+        id: { in: movieIds },
+        ...(filmeQuery && {
+          OR: [
+            { brazil_title: { contains: filmeQuery, mode: 'insensitive' } },
+            { original_title: { contains: filmeQuery, mode: 'insensitive' } },
+            { slug: { contains: filmeQuery, mode: 'insensitive' } },
+          ],
+        }),
+      },
+      include: this.moviePublicInclude(),
+      orderBy: [{ brazil_title: 'asc' }, { original_title: 'asc' }],
+    });
+
+    return movies.map((movie) => {
+      const movieShowtimes = showtimes.filter(
+        (showtime) => showtime.movie_id === movie.id,
+      );
+      const priceFrom = Math.min(
+        ...movieShowtimes.map((showtime) =>
+          Number(showtime.base_ticket_price),
+        ),
+      );
+      const movieCinemas = [
+        ...new Map(
+          movieShowtimes.map((showtime) => [
+            showtime.cinema_complexes.id,
+            this.mapCinema(showtime.cinema_complexes),
+          ]),
+        ).values(),
+      ];
+
+      return {
+        ...this.mapMovie(movie, {
+          priceFrom,
+          sessionCount: movieShowtimes.length,
+          nextSession: movieShowtimes[0]?.start_time,
+        }),
+        city_slugs: [
+          ...new Set(movieCinemas.map((cinema) => cinema.city_slug)),
+        ],
+        cinemas: movieCinemas,
+        showtimes: movieShowtimes.map((showtime) =>
+          this.mapShowtime(showtime),
+        ),
+      };
+    });
+  }
+
+  async getShowtimesAcrossTenantsByCity(
+    cityName: string,
+    options?: {
+      state?: string;
+      cinemaId?: string;
+      cinemaQuery?: string;
+      movieId?: string;
+      filmeQuery?: string;
+      date?: string;
+      page?: number;
+      limit?: number;
+    },
+  ) {
+    const page = options?.page ?? 1;
+    const limit = options?.limit ?? 50;
+    const cinemas = await this.getGlobalCinemaScope(cityName, options);
+    if (cinemas.length === 0) {
+      return { items: [], page, limit, total: 0, total_pages: 1 };
+    }
+
+    const companyIds = [
+      ...new Set(
+        cinemas.flatMap((cinema) =>
+          cinema.company ? [cinema.company.id] : [],
+        ),
+      ),
+    ];
+    if (companyIds.length === 0) {
+      return { items: [], page, limit, total: 0, total_pages: 1 };
+    }
+    const cinemaIds = cinemas.map((cinema) => cinema.id);
+    const filmeQuery = options?.filmeQuery?.trim();
+    const movies = await this.prisma.movies.findMany({
+      where: {
+        company_id: { in: companyIds },
+        active: true,
+        ...(options?.movieId && { id: options.movieId }),
+        ...(filmeQuery && {
+          OR: [
+            { brazil_title: { contains: filmeQuery, mode: 'insensitive' } },
+            { original_title: { contains: filmeQuery, mode: 'insensitive' } },
+            { slug: { contains: filmeQuery, mode: 'insensitive' } },
+          ],
+        }),
+      },
+      include: this.moviePublicInclude(),
+      orderBy: [{ brazil_title: 'asc' }, { original_title: 'asc' }],
+    });
+    const movieMap = new Map(movies.map((movie) => [movie.id, movie]));
+    if (movieMap.size === 0) {
+      return { items: [], page, limit, total: 0, total_pages: 1 };
+    }
+
+    const allShowtimes = await this.findGlobalShowtimes(
+      cinemaIds,
+      [...movieMap.keys()],
+    );
+    const filteredShowtimes = allShowtimes.filter((showtime) =>
+      this.matchesLocalDate(
+        showtime.start_time,
+        options?.date,
+        showtime.cinema_complexes.timezone,
+      ),
+    );
+    const pageShowtimes = filteredShowtimes.slice(
+      (page - 1) * limit,
+      page * limit,
+    );
+    const items = pageShowtimes.map((showtime) => ({
+      ...this.mapShowtime(showtime),
+      movie: this.mapMovie(movieMap.get(showtime.movie_id)!),
+    }));
+
+    return {
+      items,
+      page,
+      limit,
+      total: filteredShowtimes.length,
+      total_pages: Math.max(1, Math.ceil(filteredShowtimes.length / limit)),
+    };
+  }
+
+  private async getGlobalCinemaScope(
+    cityName: string,
+    options?: {
+      state?: string;
+      cinemaId?: string;
+      cinemaQuery?: string;
+    },
+  ) {
+    const cinemas = await this.getCinemasAcrossTenantsByCity(
+      cityName,
+      options?.state,
+      options?.cinemaQuery,
+    );
+    return options?.cinemaId
+      ? cinemas.filter((cinema) => cinema.id === options.cinemaId)
+      : cinemas;
+  }
+
+  private async findGlobalShowtimes(cinemaIds: string[], movieIds?: string[]) {
+    if (cinemaIds.length === 0 || movieIds?.length === 0) return [];
+
+    return this.prisma.showtime_schedule.findMany({
+      where: {
+        cinema_complex_id: { in: cinemaIds },
+        start_time: { gte: new Date() },
+        available_seats: { gt: 0 },
+        session_status: { name: 'Aberta para Vendas' },
+        ...(movieIds && { movie_id: { in: movieIds } }),
+      },
+      include: {
+        cinema_complexes: true,
+        rooms: true,
+        projection_types: true,
+        audio_types: true,
+        session_languages: true,
+        session_status: true,
+      },
+      orderBy: { start_time: 'asc' },
     });
   }
 
@@ -176,6 +402,32 @@ export class PublicService {
 
   async getMovie(id: string) {
     return this.moviesRepository.findById(id);
+  }
+
+  async searchMovieInformation(query: string) {
+    const normalizedQuery = query?.trim();
+    if (!normalizedQuery) {
+      throw new BadRequestException('Informe o nome do filme para pesquisar');
+    }
+    if (normalizedQuery.length > 120) {
+      throw new BadRequestException('A busca deve ter no máximo 120 caracteres');
+    }
+
+    const publicCompanies = await this.prisma.companies.findMany({
+      where: {
+        active: true,
+        suspended: false,
+      },
+      select: { id: true },
+    });
+    const companyIds = publicCompanies.map((company) => company.id);
+    if (companyIds.length === 0) return [];
+
+    const movies = await this.moviesRepository.searchPublicByTitle(
+      normalizedQuery,
+      companyIds,
+    );
+    return movies.map((movie) => this.mapMovie(movie));
   }
 
   async getCitiesByCompany(companyId: string) {
@@ -308,8 +560,46 @@ export class PublicService {
 
     // Filtrar por complexo se fornecido
     const targetComplexIds = filters?.complexId
-      ? [filters.complexId]
+      ? complexIds.filter((id) => id === filters.complexId)
       : complexIds;
+
+    const page = filters?.page ?? 1;
+    const limit = filters?.limit ?? 50;
+    const skip = (page - 1) * limit;
+    if (targetComplexIds.length === 0) {
+      return {
+        items: [],
+        page,
+        limit,
+        total: 0,
+        total_pages: 1,
+      };
+    }
+
+    const now = new Date();
+    const dateWindow =
+      filters?.date && /^\d{4}-\d{2}-\d{2}$/.test(filters.date)
+        ? new Date(`${filters.date}T00:00:00.000Z`)
+        : null;
+    if (
+      filters?.date &&
+      (!dateWindow ||
+        Number.isNaN(dateWindow.getTime()) ||
+        dateWindow.toISOString().slice(0, 10) !== filters.date)
+    ) {
+      return { items: [], page, limit, total: 0, total_pages: 1 };
+    }
+    const startTimeFilter: NonNullable<
+      Prisma.showtime_scheduleWhereInput['start_time']
+    > = {
+      gte: now,
+      ...(dateWindow && {
+        lt: new Date(dateWindow.getTime() + 2 * 24 * 60 * 60 * 1000),
+        gte: new Date(
+          Math.max(now.getTime(), dateWindow.getTime() - 24 * 60 * 60 * 1000),
+        ),
+      }),
+    };
 
     // Buscar sessões
     const where: Prisma.showtime_scheduleWhereInput = {
@@ -318,80 +608,79 @@ export class PublicService {
       session_status: {
         name: 'Aberta para Vendas',
       },
-      start_time: {
-        gte: new Date(),
-      },
+      start_time: startTimeFilter,
+      available_seats: { gt: 0 },
       ...(filters?.movieId && { movie_id: filters.movieId }),
     };
 
-    const page = filters?.page ?? 1;
-    const limit = filters?.limit ?? 50;
-    const skip = (page - 1) * limit;
-
-    const showtimes = await this.prisma.showtime_schedule.findMany({
-      where,
-      skip,
-      take: limit,
-      select: {
-        id: true,
-        movie_id: true,
-        start_time: true,
-        end_time: true,
-        base_ticket_price: true,
-        available_seats: true,
-        sold_seats: true,
-        blocked_seats: true,
-        cinema_complexes: {
-          select: {
-            id: true,
-            name: true,
-            slug: true,
-            address: true,
-            city: true,
-            city_slug: true,
-            state: true,
-            latitude: true,
-            longitude: true,
-            timezone: true,
-            active: true,
+    const [showtimes, totalCandidates] = await Promise.all([
+      this.prisma.showtime_schedule.findMany({
+        where,
+        ...(dateWindow ? {} : { skip, take: limit }),
+        select: {
+          id: true,
+          movie_id: true,
+          start_time: true,
+          end_time: true,
+          base_ticket_price: true,
+          available_seats: true,
+          sold_seats: true,
+          blocked_seats: true,
+          cinema_complexes: {
+            select: {
+              id: true,
+              name: true,
+              slug: true,
+              address: true,
+              city: true,
+              city_slug: true,
+              state: true,
+              latitude: true,
+              longitude: true,
+              timezone: true,
+              active: true,
+            },
+          },
+          rooms: {
+            select: {
+              id: true,
+              name: true,
+              room_number: true,
+            },
+          },
+          projection_types: {
+            select: {
+              id: true,
+              name: true,
+            },
+          },
+          audio_types: {
+            select: {
+              id: true,
+              name: true,
+            },
+          },
+          session_languages: {
+            select: {
+              id: true,
+              name: true,
+            },
+          },
+          session_status: {
+            select: {
+              id: true,
+              name: true,
+            },
           },
         },
-        rooms: {
-          select: {
-            id: true,
-            name: true,
-            room_number: true,
-          },
+        orderBy: {
+          start_time: 'asc',
         },
-        projection_types: {
-          select: {
-            id: true,
-            name: true,
-          },
-        },
-        audio_types: {
-          select: {
-            id: true,
-            name: true,
-          },
-        },
-        session_languages: {
-          select: {
-            id: true,
-            name: true,
-          },
-        },
-        session_status: {
-          select: {
-            id: true,
-            name: true,
-          },
-        },
-      },
-      orderBy: {
-        start_time: 'asc',
-      },
-    });
+      }),
+      dateWindow
+        ? Promise.resolve(0)
+        : this.prisma.showtime_schedule.count({ where }),
+    ]);
 
     // Buscar filmes para cada sessão com includes
     const movieIds = [...new Set(showtimes.map((s) => s.movie_id))];
@@ -430,7 +719,10 @@ export class PublicService {
       ),
     );
 
-    const items = filteredShowtimes.map((showtime) => {
+    const pageShowtimes = dateWindow
+      ? filteredShowtimes.slice(skip, skip + limit)
+      : filteredShowtimes;
+    const items = pageShowtimes.map((showtime) => {
       const movie = movieMap.get(showtime.movie_id);
       return {
         ...this.mapShowtime(showtime),
@@ -450,8 +742,13 @@ export class PublicService {
       items,
       page,
       limit,
-      total: items.length,
-      total_pages: Math.max(1, Math.ceil(items.length / limit)),
+      total: dateWindow ? filteredShowtimes.length : totalCandidates,
+      total_pages: Math.max(
+        1,
+        Math.ceil(
+          (dateWindow ? filteredShowtimes.length : totalCandidates) / limit,
+        ),
+      ),
     };
   }
 
@@ -464,6 +761,28 @@ export class PublicService {
     const complexIds = complexes.map((item) => item.id);
     if (complexIds.length === 0) {
       return [];
+    }
+
+    if (options?.status === 'em-breve') {
+      const today = this.getLocalDateStart(new Date(), complexes[0]?.timezone);
+      const upcomingMovies = await this.prisma.movies.findMany({
+        where: {
+          company_id: companyId,
+          active: true,
+          worldwide_release_date: { gte: today },
+        },
+        include: this.moviePublicInclude(),
+        orderBy: [
+          { worldwide_release_date: 'asc' },
+          { brazil_title: 'asc' },
+          { original_title: 'asc' },
+        ],
+      });
+
+      return upcomingMovies.map((movie) => ({
+        ...this.mapMovie(movie),
+        city_slugs: [citySlug],
+      }));
     }
 
     const showtimeWhere: Prisma.showtime_scheduleWhereInput = {
@@ -503,7 +822,7 @@ export class PublicService {
       where: {
         id: { in: movieIds },
         company_id: companyId,
-        active: options?.status === 'em-breve' ? undefined : true,
+        active: true,
       },
       include: this.moviePublicInclude(),
       orderBy: [{ brazil_title: 'asc' }, { original_title: 'asc' }],
@@ -549,11 +868,33 @@ export class PublicService {
       movieSlug,
     );
     if (showtimes.length === 0) {
-      throw new NotFoundException('Filme não encontrado nesta cidade');
+      const cityComplexes = await this.findActiveComplexes(companyId, citySlug);
+      const today = this.getLocalDateStart(
+        new Date(),
+        cityComplexes[0]?.timezone,
+      );
+      if (
+        cityComplexes.length === 0 ||
+        !movie.worldwide_release_date ||
+        movie.worldwide_release_date < today
+      ) {
+        throw new NotFoundException('Filme não encontrado nesta cidade');
+      }
     }
 
+    const showtimePrices = showtimes.map((showtime) => showtime.price_from);
+
     return {
-      ...this.mapMovie(movie),
+      ...this.mapMovie(
+        movie,
+        showtimes.length > 0
+          ? {
+              priceFrom: Math.min(...showtimePrices),
+              sessionCount: showtimes.length,
+              nextSession: new Date(showtimes[0].start_time),
+            }
+          : undefined,
+      ),
       showtimes,
     };
   }
@@ -639,7 +980,7 @@ export class PublicService {
       return [];
     }
 
-    const [cities, cinemas, movies] = await Promise.all([
+    const [cities, cinemas, movies, upcomingMovies] = await Promise.all([
       this.getCitiesByCompany(companyId),
       citySlug
         ? this.getCinemasByCity(companyId, citySlug)
@@ -647,6 +988,9 @@ export class PublicService {
       citySlug
         ? this.getMoviesByCity(companyId, citySlug)
         : this.getMoviesByCompany(companyId),
+      citySlug
+        ? this.getMoviesByCity(companyId, citySlug, { status: 'em-breve' })
+        : Promise.resolve([]),
     ]);
 
     const cityHits = cities
@@ -667,7 +1011,11 @@ export class PublicService {
         subtitle: cinema.neighborhood || cinema.city,
         href: `/cinema/${cinema.slug}`,
       }));
-    const movieHits = movies
+    const movieHits = [...movies, ...upcomingMovies]
+      .filter(
+        (movie, index, all) =>
+          all.findIndex((candidate) => candidate.id === movie.id) === index,
+      )
       .filter((movie) => this.slugify(movie.title).includes(normalized))
       .map((movie) => ({
         id: movie.id,
@@ -687,7 +1035,9 @@ export class PublicService {
     }
 
     // Buscar todos os assentos da sala
-    const seats = await this.seatsRepository.findByRoomId(showtime.room_id);
+    const seats = (
+      await this.seatsRepository.findByRoomId(showtime.room_id)
+    ).filter((seat) => seat.active !== false);
 
     // Buscar status dos assentos para esta sessão
     const seatStatuses =
@@ -706,17 +1056,33 @@ export class PublicService {
     });
 
     // Montar mapa de assentos
+    const now = new Date();
     const seatsMap = seats.map((seat) => {
       const statusData = seatMap.get(seat.id);
+      const activeHold = Boolean(
+        statusData?.reservation_uuid &&
+        !statusData.sale_id &&
+        (!statusData.expiration_date || statusData.expiration_date > now),
+      );
+      const expiredHold = Boolean(
+        statusData?.reservation_uuid &&
+        !statusData.sale_id &&
+        statusData.expiration_date &&
+        statusData.expiration_date <= now,
+      );
       return {
         id: seat.id,
         seat_code: seat.seat_code,
         row_code: seat.row_code,
         column_number: seat.column_number,
         accessible: seat.accessible,
-        status: statusData?.status || 'available',
-        reserved: !!statusData?.reservation_uuid,
-        reserved_until: statusData?.expiration_date || null,
+        status: statusData?.sale_id
+          ? 'Vendido'
+          : expiredHold
+            ? 'Disponível'
+            : statusData?.status || 'available',
+        reserved: activeHold,
+        reserved_until: activeHold ? statusData?.expiration_date || null : null,
         seat_kind: this.mapSeatKind(seat.seat_types?.name, seat.accessible),
         pricing_zone:
           Number(seat.seat_types?.additional_value || 0) > 0
@@ -1009,6 +1375,12 @@ export class PublicService {
       poster_url: poster?.media_url || movie.tmdb_poster_path || null,
       backdrop_url: backdrop?.media_url || null,
       release_date: movie.worldwide_release_date?.toISOString() || null,
+      production_year: movie.production_year,
+      original_language: movie.original_language,
+      country_of_origin: movie.country_of_origin,
+      rating: movie.vote_average,
+      rating_count: movie.vote_count,
+      website: movie.website,
       cast: movie.movie_cast.map((cast) => cast.artist_name),
       price_from: stats?.priceFrom ?? null,
       session_count: stats?.sessionCount ?? 0,

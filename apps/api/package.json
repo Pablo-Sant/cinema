@@ -20,7 +20,9 @@
     "test:cov": "jest --coverage",
     "test:debug": "node --inspect-brk -r tsconfig-paths/register -r ts-node/register node_modules/.bin/jest --runInBand",
     "test:e2e": "jest --config ./test/jest-e2e.json",
-    "seed:web-e2e": "ts-node -r tsconfig-paths/register src/scripts/seed-web-e2e.ts"
+    "seed:web-e2e": "ts-node -r tsconfig-paths/register src/scripts/seed-web-e2e.ts",
+    "seed:agent-demo": "ts-node -r tsconfig-paths/register src/scripts/seed-imperial-demo.ts",
+    "seed:imperial-demo": "ts-node -r tsconfig-paths/register src/scripts/seed-imperial-demo.ts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1022.0",

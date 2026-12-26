@@ -1,0 +1,6 @@
+llama-index
+llama-index-llms-anthropic
+python-dotenv
+fastapi
+uvicorn
+httpx

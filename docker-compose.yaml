@@ -3,9 +3,9 @@ services:
     image: postgres:18.3-alpine
     container_name: frame24-postgres
     environment:
-      POSTGRES_USER: frame24
-      POSTGRES_PASSWORD: frame24pass
-      POSTGRES_DB: frame24
+      POSTGRES_USER: ${POSTGRES_USER:-frame24}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-frame24pass}
+      POSTGRES_DB: ${POSTGRES_DB:-frame24}
     ports:
       - "${POSTGRES_HOST_PORT:-5432}:5432"
     volumes:
@@ -13,7 +13,7 @@ services:
     networks:
       - frame24-network
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U frame24"]
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-frame24} -d ${POSTGRES_DB:-frame24}"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -38,8 +38,8 @@ services:
     container_name: frame24-rabbitmq
     restart: unless-stopped
     environment:
-      RABBITMQ_DEFAULT_USER: frame24
-      RABBITMQ_DEFAULT_PASS: frame24pass
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-frame24}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:-frame24pass}
     ports:
       - "${RABBITMQ_HOST_PORT:-5672}:5672"
       - "${RABBITMQ_UI_HOST_PORT:-15672}:15672"
@@ -73,10 +73,40 @@ services:
         "--maxmemory-policy",
         "allkeys-lru",
       ]
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-frame24redis}
     networks:
       - frame24-network
     healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
+      test: ["CMD-SHELL", "redis-cli -a \"$$REDIS_PASSWORD\" ping | grep -q PONG"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  pgbouncer:
+    image: edoburu/pgbouncer:v1.26.1-p0
+    container_name: frame24-pgbouncer
+    restart: unless-stopped
+    environment:
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_USER: ${POSTGRES_USER:-frame24}
+      DB_PASSWORD: ${POSTGRES_PASSWORD:-frame24pass}
+      DB_NAME: ${POSTGRES_DB:-frame24}
+      AUTH_TYPE: scram-sha-256
+      POOL_MODE: transaction
+      MAX_CLIENT_CONN: 200
+      DEFAULT_POOL_SIZE: 20
+      MIN_POOL_SIZE: 5
+    ports:
+      - "${PGBOUNCER_HOST_PORT:-6432}:5432"
+    networks:
+      - frame24-network
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "localhost", "-p", "5432", "-U", "${POSTGRES_USER:-frame24}"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -84,8 +114,8 @@ services:
   minio:
     image: alpine/minio:RELEASE.2025-10-15T17-29-55Z
     container_name: frame24-minio
-    restart: unless-stopped
     user: root
+    restart: unless-stopped
     environment:
       MINIO_ROOT_USER: ${MINIO_ROOT_USER:-frame24-storage-key}
       MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-frame24-storage-secret-2026}
@@ -103,37 +133,70 @@ services:
       timeout: 5s
       retries: 6
 
-  pgbouncer:
-    image: edoburu/pgbouncer:latest
-    container_name: frame24-pgbouncer
+  api:
+    image: frame24-api:local
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    container_name: frame24-api
     restart: unless-stopped
     environment:
-      DATABASE_URL: "postgresql://frame24:frame24pass@postgres:5432/frame24"
-      DB_USER: frame24
-      DB_PASSWORD: frame24pass
-      DB_HOST: postgres
-      DB_PORT: 5432
-      DB_NAME: frame24
-      POOL_MODE: transaction
-      MAX_CLIENT_CONN: 100
-      DEFAULT_POOL_SIZE: 25
-      RESERVE_POOL_SIZE: 10
-      RESERVE_POOL_TIMEOUT: 3
-      SERVER_IDLE_TIMEOUT: 300
-      ADMIN_USERS: frame24
-      AUTH_TYPE: scram-sha-256
+      NODE_ENV: production
+      ENABLE_API_DOCS: ${ENABLE_API_DOCS:-true}
+      PORT: 4000
+      API_URL: ${API_URL:-http://localhost:4000}
+      FRONTEND_URL: ${FRONTEND_URL:-http://localhost:3000,http://localhost:3003,http://localhost:3004}
+      DATABASE_URL: "${API_DATABASE_URL:-postgresql://${POSTGRES_USER:-frame24}:${POSTGRES_PASSWORD:-frame24pass}@pgbouncer:5432/${POSTGRES_DB:-frame24}?schema=public&connection_limit=30}"
+      DIRECT_URL: "${API_DIRECT_URL:-postgresql://${POSTGRES_USER:-frame24}:${POSTGRES_PASSWORD:-frame24pass}@postgres:5432/${POSTGRES_DB:-frame24}?schema=public&connection_limit=30}"
+      REDIS_URL: "${API_REDIS_URL:-redis://:${REDIS_PASSWORD:-frame24redis}@redis:6379}"
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-frame24redis}
+      REDIS_DB: ${REDIS_DB:-0}
+      RABBITMQ_URI: "${API_RABBITMQ_URI:-amqp://${RABBITMQ_USER:-frame24}:${RABBITMQ_PASSWORD:-frame24pass}@rabbitmq:5672}"
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_PORT: 5672
+      RABBITMQ_USER: ${RABBITMQ_USER:-frame24}
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-frame24pass}
+      MINIO_ENDPOINT: minio
+      MINIO_PORT: 9000
+      MINIO_ACCESS_KEY: ${MINIO_ROOT_USER:-frame24-storage-key}
+      MINIO_SECRET_KEY: ${MINIO_ROOT_PASSWORD:-frame24-storage-secret-2026}
+      MINIO_USE_SSL: "false"
+      MINIO_BUCKET: ${MINIO_BUCKET:-frame24-uploads}
+      MINIO_REGION: ${MINIO_REGION:-us-east-1}
+      STORAGE_PUBLIC_URL: ${STORAGE_PUBLIC_URL:-http://localhost:9000}
+      JWT_SECRET: ${JWT_SECRET:-local-frame24-jwt-secret-change-me}
+      JWT_AUDIENCE: ${JWT_AUDIENCE:-frame24-api}
+      JWT_ISSUER: ${JWT_ISSUER:-frame24-api}
+      JWT_EXPIRES_IN: ${JWT_EXPIRES_IN:-8h}
+      OIDC_INTERNAL_SECRET: ${OIDC_INTERNAL_SECRET:-local-frame24-oidc-internal-secret-at-least-32-chars}
+      BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:-local-frame24-better-auth-secret-change-me}
+      BETTER_AUTH_URL: ${BETTER_AUTH_URL:-http://localhost:4000}
+      EMAIL_FROM: ${EMAIL_FROM:-noreply@frame24.com.br}
+      RESEND_API_KEY: ${RESEND_API_KEY:-}
+      WORKER_ID: ${WORKER_ID:-1}
     ports:
-      - "${PGBOUNCER_HOST_PORT:-6432}:5432"
+      - "${API_HOST_PORT:-4000}:4000"
+    networks:
+      - frame24-network
     depends_on:
       postgres:
         condition: service_healthy
-    networks:
-      - frame24-network
+      pgbouncer:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -h localhost -p 5432 -U frame24 || exit 1"]
-      interval: 15s
+      test: ["CMD", "node", "-e", "require('node:net').connect(4000, '127.0.0.1').on('connect', () => process.exit(0)).on('error', () => process.exit(1))"]
+      interval: 20s
       timeout: 5s
-      retries: 5
+      retries: 6
+      start_period: 30s
 
 volumes:
   postgres_data:

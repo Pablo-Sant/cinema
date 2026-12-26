@@ -15,6 +15,8 @@ import { CompanyCustomersRepository } from './repositories/company-customers.rep
 import { SalesModule } from 'src/modules/sales/sales.module';
 import { EmailModule } from 'src/modules/email/email.module';
 import { CustomerAccountService } from './services/customer-account.service';
+import { CustomerSeatReservationsController } from './controllers/customer-seat-reservations.controller';
+import { CustomerSeatReservationsService } from './services/customer-seat-reservations.service';
 
 @Module({
   imports: [PrismaModule, CommonModule, AuthModule, SalesModule, EmailModule],
@@ -24,12 +26,14 @@ import { CustomerAccountService } from './services/customer-account.service';
     CustomerPurchasesController,
     CheckoutSessionsController,
     PaymentWebhooksController,
+    CustomerSeatReservationsController,
   ],
   providers: [
     CustomerAuthService,
     CustomerPurchasesService,
     CheckoutSessionsService,
     CustomerAccountService,
+    CustomerSeatReservationsService,
     CustomersRepository,
     CompanyCustomersRepository,
   ],

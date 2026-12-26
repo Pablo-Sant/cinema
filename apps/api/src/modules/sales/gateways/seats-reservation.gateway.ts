@@ -10,9 +10,9 @@ import {
 import { Server, Socket } from 'socket.io';
 import { LoggerService } from 'src/common/services/logger.service';
 import { PrismaService } from 'src/prisma/prisma.service';
-import { SessionSeatStatusRepository } from 'src/modules/operations/session_seat_status/repositories/session-seat-status.repository';
 import { SeatStatusRepository } from 'src/modules/operations/seat-status/repositories/seat-status.repository';
 import { SeatReservationStoreService } from '../services/seat-reservation-store.service';
+import { SeatReservationsService } from '../services/seat-reservations.service';
 import { OnModuleInit } from '@nestjs/common';
 import jwt from 'jsonwebtoken';
 import { auth } from 'src/lib/auth';
@@ -35,20 +35,17 @@ interface SeatReservation {
   socket_id: string;
   reservation_uuid: string;
   user_id?: string;
-  customer_id?: string;
   company_id: string;
 }
 
 interface SocketAuthContext {
   userId: string;
   companyId: string;
-  customerId?: string;
 }
 
 interface SocketUserContext {
   sub: string;
   company_id: string;
-  customer_id?: string;
   tenant_slug?: string;
 }
 
@@ -86,9 +83,9 @@ export class SeatsReservationGateway
   constructor(
     private readonly logger: LoggerService,
     private readonly prisma: PrismaService,
-    private readonly sessionSeatStatusRepository: SessionSeatStatusRepository,
     private readonly seatStatusRepository: SeatStatusRepository,
     private readonly seatReservationStore: SeatReservationStoreService,
+    private readonly seatReservationsService: SeatReservationsService,
   ) {
     // Limpar reservas expiradas a cada minuto
     setInterval(() => {
@@ -117,7 +114,6 @@ export class SeatsReservationGateway
       return {
         sub: userId,
         company_id: payload.company_id,
-        customer_id: payload.customer_id,
         tenant_slug: payload.tenant_slug,
       };
     }
@@ -197,13 +193,9 @@ export class SeatsReservationGateway
     );
 
     if (identity?.id && companyUser?.company_id) {
-      const linkedCustomerId = await this.resolveCustomerIdForIdentity(
-        identity.id,
-      );
       return {
         sub: identity.id,
         company_id: companyUser.company_id,
-        customer_id: linkedCustomerId,
         tenant_slug: companyUser.companies?.tenant_slug,
       };
     }
@@ -252,7 +244,6 @@ export class SeatsReservationGateway
     return {
       sub: identity.id,
       company_id: company.id,
-      customer_id: customer?.id,
       tenant_slug: company.tenant_slug,
     };
   }
@@ -396,24 +387,10 @@ export class SeatsReservationGateway
     // A limpeza automática cuidará das expirações
   }
 
-  private async resolveCustomerIdForIdentity(
-    identityId: string,
-  ): Promise<string | undefined> {
-    const customer = await this.prisma.customers.findFirst({
-      where: {
-        identity_id: identityId,
-        active: true,
-        blocked: false,
-      },
-      select: { id: true },
-    });
-    return customer?.id;
-  }
-
   private getSocketAuthContext(client: Socket): SocketAuthContext {
     const socketData = client.data as { user?: SocketUserContext };
     const user = socketData.user as
-      | { sub?: string; company_id?: string; customer_id?: string }
+      | { sub?: string; company_id?: string }
       | undefined;
 
     if (!user?.sub || !user.company_id) {
@@ -423,8 +400,20 @@ export class SeatsReservationGateway
     return {
       userId: user.sub,
       companyId: user.company_id,
-      customerId: user.customer_id,
     };
+  }
+
+  private async findAvailableSeatStatus(companyId: string) {
+    for (const name of ['Disponível', 'Disponivel', 'Livre']) {
+      const status = await this.seatStatusRepository.findByNameAndCompany(
+        name,
+        companyId,
+      );
+      if (status) {
+        return status;
+      }
+    }
+    return this.seatStatusRepository.findDefaultByCompany(companyId);
   }
 
   private ensureReservationOwnership(
@@ -468,34 +457,10 @@ export class SeatsReservationGateway
     userId: string,
     showtimeId: string,
   ) {
-    // Procurar reserva ativa para este usuário nesta sessão
-    for (const reservation of this.reservations.values()) {
-      if (
-        reservation.user_id === userId &&
-        reservation.showtime_id === showtimeId
-      ) {
-        // Atualizar socket_id
-        reservation.socket_id = client.id;
-
-        this.logger.log(
-          `Restoring reservation ${reservation.reservation_uuid} for user ${userId}`,
-          'SeatsReservationGateway',
-        );
-
-        // Enviar dados da reserva para o cliente
-        client.emit('reservation-restored', {
-          reservation_uuid: reservation.reservation_uuid,
-          expires_at: reservation.expires_at.toISOString(),
-          seat_ids: reservation.seat_ids,
-        });
-        return; // Assumindo apenas uma reserva ativa por vez por usuário/sessão
-      }
-    }
-
     void this.seatReservationStore
       .findUserReservation(userId, showtimeId)
       .then((reservation) => {
-        if (!reservation) {
+        if (!reservation || reservation.expires_at <= new Date()) {
           return;
         }
 
@@ -529,169 +494,33 @@ export class SeatsReservationGateway
 
     try {
       const auth = this.getSocketAuthContext(client);
-
-      const showtime = await this.prisma.showtime_schedule.findUnique({
-        where: { id: showtime_id },
-        select: {
-          id: true,
-          cinema_complexes: {
-            select: {
-              company_id: true,
-            },
-          },
-        },
-      });
-
-      if (!showtime) {
-        client.emit('reservation-error', {
-          message: 'Sessão não encontrada',
-        });
-        return;
-      }
-
-      if (showtime.cinema_complexes?.company_id !== auth.companyId) {
-        client.emit('reservation-error', {
-          message: 'Sessão não pertence à empresa autenticada',
-        });
-        return;
-      }
-
-      // Buscar status "Reservado"
-      const reservedStatus =
-        await this.seatStatusRepository.findByNameAndCompany(
-          'Reservado',
-          auth.companyId,
-        );
-
-      if (!reservedStatus) {
-        client.emit('reservation-error', {
-          message: 'Status de reserva não configurado',
-        });
-        return;
-      }
-
-      const reservationUuid = `${showtime_id}-${Date.now()}-${Math.random().toString(36).substring(7)}`;
-      const expiresAt = new Date(Date.now() + 5 * 60 * 1000); // 5 min
-      const lockResult = await this.seatReservationStore.tryAcquireSeatLocks({
+      const createdReservation = await this.seatReservationsService.reserve({
         showtimeId: showtime_id,
         seatIds: seat_ids,
-        reservationUuid,
-        expiresAt,
+        companyId: auth.companyId,
+        userId: auth.userId,
+        socketId: client.id,
       });
-
-      if (!lockResult.acquired) {
-        throw new Error(
-          `Assento(s) ${lockResult.conflictingSeatIds.join(', ')} não está(ão) disponível(is) no momento`,
-        );
-      }
-
-      // Transação Atômica para garantir consistência
-      try {
-        await this.prisma.$transaction(async (tx) => {
-          // Verificar disponibilidade e reservar atomicamente
-          // Usamos updateMany com filtro para garantir que só atualiza se estiver disponível
-          // Disponível = sale_id NULL E (reservation_uuid NULL OU expiration_date < NOW)
-
-          const now = new Date();
-
-          // Para cada assento, tentamos atualizar. Se algum falhar, a transação falha (mas updateMany retorna count)
-          // Melhor abordagem: Verificar disponibilidade com lock ou update condicional
-
-          // Vamos verificar primeiro se todos estão disponíveis
-          const unavailable = await tx.session_seat_status.findFirst({
-            where: {
-              showtime_id,
-              seat_id: { in: seat_ids },
-              OR: [
-                { sale_id: { not: null } },
-                {
-                  AND: [
-                    { reservation_uuid: { not: null } },
-                    { expiration_date: { gt: now } },
-                  ],
-                },
-              ],
-            },
-          });
-
-          if (unavailable) {
-            throw new Error(
-              `Assento ${unavailable.seat_id} não está disponível`,
-            );
-          }
-
-          // Se chegou aqui, teoricamente estão livres, mas precisamos garantir atomicidade no update
-          // O updateMany não garante que TODOS foram atualizados se a condição for parcial,
-          // mas como fizemos a verificação antes dentro da mesma transação (com nível de isolamento padrão),
-          // deve ser seguro o suficiente para este caso de uso.
-          // Para ser 100% bulletproof, deveríamos fazer um update com where clause estrita.
-
-          const updateResult = await tx.session_seat_status.updateMany({
-            where: {
-              showtime_id,
-              seat_id: { in: seat_ids },
-              sale_id: null,
-              OR: [
-                { reservation_uuid: null },
-                { expiration_date: null },
-                { expiration_date: { lte: now } },
-              ],
-            },
-            data: {
-              status: reservedStatus.id,
-              reservation_uuid: reservationUuid,
-              reservation_date: new Date(),
-              expiration_date: expiresAt,
-              ...(auth.customerId && { customer_id: auth.customerId }),
-            },
-          });
-
-          if (updateResult.count !== seat_ids.length) {
-            throw new Error(
-              'Não foi possível reservar todos os assentos (concorrência detectada)',
-            );
-          }
-        });
-      } catch (error) {
-        await this.seatReservationStore.releaseSeatLocks(
-          showtime_id,
-          seat_ids,
-          reservationUuid,
-        );
-        throw error;
-      }
-
-      // Sucesso na transação
-
-      // Armazenar reserva em memória
-      const createdReservation = {
-        showtime_id,
-        seat_ids,
-        expires_at: expiresAt,
-        socket_id: client.id,
-        reservation_uuid: reservationUuid,
-        user_id: auth.userId,
-        customer_id: auth.customerId,
-        company_id: auth.companyId,
-      };
-      this.reservations.set(reservationUuid, createdReservation);
-      await this.seatReservationStore.saveReservation(createdReservation);
+      this.reservations.set(
+        createdReservation.reservation_uuid,
+        createdReservation,
+      );
 
       // Notificar outros clientes na mesma sessão
       this.server.to(`showtime:${showtime_id}`).emit('seats-reserved', {
-        seat_ids,
-        reservation_uuid: reservationUuid,
-        expires_at: expiresAt.toISOString(),
+        seat_ids: createdReservation.seat_ids,
+        reservation_uuid: createdReservation.reservation_uuid,
+        expires_at: createdReservation.expires_at.toISOString(),
       });
 
       client.emit('reservation-success', {
-        reservation_uuid: reservationUuid,
-        expires_at: expiresAt.toISOString(),
-        seat_ids,
+        reservation_uuid: createdReservation.reservation_uuid,
+        expires_at: createdReservation.expires_at.toISOString(),
+        seat_ids: createdReservation.seat_ids,
       });
 
       this.logger.log(
-        `Seats reserved: ${seat_ids.join(', ')} for showtime ${showtime_id}`,
+        `Seats reserved: ${createdReservation.seat_ids.join(', ')} for showtime ${showtime_id}`,
         'SeatsReservationGateway',
       );
     } catch (error) {
@@ -755,12 +584,49 @@ export class SeatsReservationGateway
       const auth = this.getSocketAuthContext(client);
       this.ensureReservationOwnership(reservation, auth, client);
 
+      const showtime = await this.prisma.showtime_schedule.findUnique({
+        where: { id: reservation.showtime_id },
+        select: {
+          cinema_complex_id: true,
+          cinema_complexes: { select: { company_id: true } },
+        },
+      });
+      const sale =
+        showtime?.cinema_complexes?.company_id === auth.companyId
+          ? await this.prisma.sales.findFirst({
+              where: {
+                id: sale_id,
+                cinema_complex_id: showtime.cinema_complex_id,
+              },
+              include: {
+                tickets: {
+                  where: {
+                    showtime_id: reservation.showtime_id,
+                    seat_id: { in: reservation.seat_ids },
+                  },
+                  select: { seat_id: true },
+                },
+              },
+            })
+          : null;
+      const saleSeatIds = new Set(
+        sale?.tickets.map((ticket) => ticket.seat_id).filter(Boolean) ?? [],
+      );
+      if (
+        !sale ||
+        saleSeatIds.size !== reservation.seat_ids.length ||
+        reservation.seat_ids.some((seatId) => !saleSeatIds.has(seatId))
+      ) {
+        throw new Error('A venda não corresponde aos assentos reservados.');
+      }
+
       // Atualizar reservas no banco com sale_id atomicamente
       await this.prisma.session_seat_status.updateMany({
         where: {
           showtime_id: reservation.showtime_id,
           seat_id: { in: reservation.seat_ids },
           reservation_uuid: reservation_uuid,
+          sale_id: null,
         },
         data: {
           sale_id,
@@ -857,10 +723,7 @@ export class SeatsReservationGateway
 
       // Buscar status "Disponível"
       const availableStatus =
-        await this.seatStatusRepository.findByNameAndCompany(
-          'Disponível',
-          targetCompanyId,
-        );
+        await this.findAvailableSeatStatus(targetCompanyId);
 
       if (!availableStatus) {
         this.logger.warn(
@@ -1017,11 +880,7 @@ export class SeatsReservationGateway
         );
 
         for (const companyId of companies) {
-          const availableStatus =
-            await this.seatStatusRepository.findByNameAndCompany(
-              'Disponível',
-              companyId,
-            );
+          const availableStatus = await this.findAvailableSeatStatus(companyId);
 
           if (availableStatus) {
             const seatsForCompany = seatsToFree.filter(

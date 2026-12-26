@@ -114,6 +114,29 @@ export class SeatReservationStoreService {
     }
   }
 
+  async findReservation(reservationUuid: string): Promise<{
+    showtime_id: string;
+    seat_ids: string[];
+    expires_at: Date;
+    socket_id: string;
+    reservation_uuid: string;
+    user_id?: string;
+    company_id: string;
+  } | null> {
+    const serializedReservation = await this.redisService.get(
+      this.getReservationKey(reservationUuid),
+    );
+    if (!serializedReservation) {
+      return null;
+    }
+
+    const parsed = JSON.parse(serializedReservation) as StoredSeatReservation;
+    return {
+      ...parsed,
+      expires_at: new Date(parsed.expires_at),
+    };
+  }
+
   async tryAcquireSeatLocks(params: {
     showtimeId: string;
     seatIds: string[];
@@ -235,20 +258,11 @@ export class SeatReservationStoreService {
       return null;
     }
 
-    const serializedReservation = await this.redisService.get(
-      this.getReservationKey(reservationUuid),
-    );
-
-    if (!serializedReservation) {
+    const reservation = await this.findReservation(reservationUuid);
+    if (!reservation) {
       await this.redisService.del(this.getUserShowtimeKey(userId, showtimeId));
       return null;
     }
-
-    const parsed = JSON.parse(serializedReservation) as StoredSeatReservation;
-
-    return {
-      ...parsed,
-      expires_at: new Date(parsed.expires_at),
-    };
+    return reservation;
   }
 }

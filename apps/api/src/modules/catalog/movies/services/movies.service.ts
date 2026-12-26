@@ -88,6 +88,95 @@ export class MoviesService {
     return this.repository.findByCompanyLite(companyId);
   }
 
+  async findInTheaters(citySlug?: string) {
+    const companyId = this.tenantContext.getCompanyId();
+    const entries = await this.repository.findInTheatersByCompany(
+      companyId,
+      citySlug?.trim() || undefined,
+    );
+
+    return entries.map(({ movie, showtimes }) => {
+      const mappedShowtimes = showtimes.map((showtime) => {
+        const timezone = showtime.cinema_complexes.timezone || 'America/Bahia';
+        return {
+          id: showtime.id,
+          start_time: showtime.start_time.toISOString(),
+          end_time: showtime.end_time.toISOString(),
+          date: new Intl.DateTimeFormat('en-CA', {
+            timeZone: timezone,
+            year: 'numeric',
+            month: '2-digit',
+            day: '2-digit',
+          }).format(showtime.start_time),
+          time: new Intl.DateTimeFormat('pt-BR', {
+            timeZone: timezone,
+            hour: '2-digit',
+            minute: '2-digit',
+            hour12: false,
+          }).format(showtime.start_time),
+          cinema: {
+            id: showtime.cinema_complexes.id,
+            name: showtime.cinema_complexes.name,
+            slug: showtime.cinema_complexes.slug,
+            city: showtime.cinema_complexes.city,
+            city_slug:
+              showtime.cinema_complexes.city_slug ||
+              this.slugifyCity(showtime.cinema_complexes.city || ''),
+            state: showtime.cinema_complexes.state,
+            timezone,
+          },
+          room: showtime.rooms,
+          format: showtime.projection_types?.name || null,
+          audio: showtime.audio_types?.name || null,
+          language: showtime.session_languages?.name || null,
+          status: showtime.session_status?.name || null,
+          price_from: Number(showtime.base_ticket_price),
+          available_seats: showtime.available_seats || 0,
+          sold_seats: showtime.sold_seats || 0,
+          blocked_seats: showtime.blocked_seats || 0,
+        };
+      });
+      const poster =
+        movie.movie_media.find((media) =>
+          (media.media_types?.name || '').toLowerCase().includes('poster'),
+        ) || movie.movie_media[0];
+      const backdrop = movie.movie_media.find((media) =>
+        (media.media_types?.name || '').toLowerCase().includes('backdrop'),
+      );
+      const citySlugs = [
+        ...new Set(mappedShowtimes.map((showtime) => showtime.cinema.city_slug)),
+      ];
+
+      return {
+        id: movie.id,
+        slug: movie.slug || movie.id,
+        title: movie.brazil_title || movie.original_title,
+        original_title: movie.original_title,
+        synopsis: movie.synopsis || movie.short_synopsis,
+        short_synopsis: movie.short_synopsis,
+        rating: movie.vote_average,
+        vote_average: movie.vote_average,
+        vote_count: movie.vote_count,
+        runtime_minutes: movie.duration_minutes,
+        age_rating: movie.age_rating?.code || null,
+        genres: movie.category_links.map((link) => link.category.name),
+        poster_url: poster?.media_url || movie.tmdb_poster_path || null,
+        backdrop_url: backdrop?.media_url || poster?.media_url || null,
+        movie_media: movie.movie_media,
+        release_date: movie.worldwide_release_date?.toISOString() || null,
+        cast: movie.movie_cast.map((cast) => cast.artist_name),
+        movie_cast: movie.movie_cast,
+        price_from: Math.min(
+          ...mappedShowtimes.map((showtime) => showtime.price_from),
+        ),
+        session_count: mappedShowtimes.length,
+        next_session: mappedShowtimes[0]?.start_time || null,
+        city_slugs: citySlugs,
+        showtimes: mappedShowtimes,
+      };
+    });
+  }
+
   async findOne(id: string) {
     const movie = await this.repository.findByIdLite(id);
     if (!movie) throw new NotFoundException('Filme não encontrado');
@@ -192,5 +281,14 @@ export class MoviesService {
   async getAgeRatings() {
     const companyId = this.tenantContext.getCompanyId();
     return this.repository.findAgeRatings(companyId);
+  }
+
+  private slugifyCity(value: string) {
+    return value
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '');
   }
 }

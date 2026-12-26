@@ -105,7 +105,7 @@ export const TAG_GROUPS: TagGroup[] = [
     name: 'Customer',
     description:
       'Endpoints para clientes finais. Cadastro em `customer/auth/register` e ativação em `customer/auth/activate` possuem throttling dedicado (`customerSignup`, `provisioning`). Autenticação de sessão segue better-auth em `/api/auth` (ver grupo Identity).',
-    tags: ['Customer Auth', 'Customer'],
+    tags: ['Customer Auth', 'Customer', 'Customer Seat Reservations'],
   },
 ];
 
